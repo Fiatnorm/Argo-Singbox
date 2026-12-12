@@ -25,7 +25,7 @@
 - 保持 `set -Eeuo pipefail`、LF、变量引用与 `mktemp`。配置文件权限为 `600`，`config/`、`data/` 为 `700`，`subscriptions/` 为 `755`。本地与导入配置均走字段白名单，禁止 source 外部配置。配置事务验证生成结果并在失败时恢复配置及面板资源。继续严格校验凭据、域名、端口、节点及备份归档。
 - 下载保留超时、重试、反代和适用的发布资产 SHA256 校验。官方 Sing-box 要验证版本及 `with_clash_api`。用 jq 1.7 可解析的表达式，括起对象值中的数组加法。Cloudflare WARP 通过 APT 安装时使用 `--no-install-recommends`。
 - 包含 Argo Tunnel 的服务就绪检查须确认本次启动的注册日志。日志中的其他 hostname 只提示用户核对映射，禁止自动改写域名。
-- 修改脚本时同步 `VERSION`、README、终端设计稿及 `argo-singbox.sh.sha256`。内部测试用 `YYYY.MM.DD.NN`，当天从 `.01` 递增。GitHub 正式版本用 `YYYY.MM.DD` 并同步四处。提交、推送、建仓、发布需明确授权。
+- 测试版和正式版统一使用 `YYYY.MM.DD.NN`，当天从 `.01` 起共用同一递增序号。GitHub 标签使用完整版本号，发布类型由 GitHub Release 的正式发布或预发布状态区分。修改脚本时同步 `VERSION`、README、终端设计稿和 `argo-singbox.sh.sha256`。提交、推送、建仓、发布需明确授权。
 
 ## 验证
 

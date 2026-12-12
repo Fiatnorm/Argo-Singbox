@@ -2,7 +2,7 @@
 
 Argo-Singbox 在 Debian 或 Ubuntu 上部署并管理基于 Cloudflare Tunnel 的 Sing-box 服务。一个 Bash 入口提供安装、节点与订阅管理、分流、流量统计、诊断及节点备份。管理命令为 `ags`（也可用 `AGS`），默认使用简体中文。
 
-首个正式版本为 [`2026.12.12`](https://github.com/Fiatnorm/Argo-Singbox/releases/tag/2026.12.12)。
+当前正式版本为 [`2026.12.12.01`](https://github.com/Fiatnorm/Argo-Singbox/releases/tag/2026.12.12.01)。测试版和正式版统一采用 `YYYY.MM.DD.NN`。
 
 ## 支持范围
 
