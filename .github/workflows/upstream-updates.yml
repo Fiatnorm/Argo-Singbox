@@ -1,0 +1,39 @@
+name: Upstream updates
+
+on:
+  schedule:
+    - cron: '17 1 * * *'
+  workflow_dispatch:
+    inputs:
+      send_test_email:
+        description: Send a test email without advancing the checkpoint
+        type: boolean
+        default: false
+
+concurrency:
+  group: upstream-updates
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  check:
+    if: github.repository == 'Fiatnorm/Argo-Singbox' && github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Check upstream and send email
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SEND_TEST_EMAIL: ${{ inputs.send_test_email || false }}
+          UPSTREAM_SMTP_HOST: ${{ secrets.UPSTREAM_SMTP_HOST }}
+          UPSTREAM_SMTP_PORT: ${{ secrets.UPSTREAM_SMTP_PORT }}
+          UPSTREAM_SMTP_USER: ${{ secrets.UPSTREAM_SMTP_USER }}
+          UPSTREAM_SMTP_PASSWORD: ${{ secrets.UPSTREAM_SMTP_PASSWORD }}
+          UPSTREAM_MAIL_FROM: ${{ secrets.UPSTREAM_MAIL_FROM }}
+          UPSTREAM_MAIL_TO: ${{ secrets.UPSTREAM_MAIL_TO }}
+        run: python3 scripts/check-upstream.py

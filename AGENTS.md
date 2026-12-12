@@ -47,3 +47,9 @@
 - 生成检查覆盖三种 WS、JSON、订阅、WARP 域名/geosite、h2mux 与 TCP Brutal。UI 检查覆盖双语、64 列及非 TTY、`TERM=dumb`、`NO_COLOR` 无 ANSI。TCP Brutal 应覆盖完整预检与 Debian 两次确认。
 - 有官方测试二进制时，设 `SING_BOX_TEST_BINARY` 和仓库外的 `AGS_TEST_OUTPUT_DIR`，执行 `bash tests/client-warp-regression.sh`，再运行 `python tests/client-warp-runtime.py "$SING_BOX_TEST_BINARY" "$AGS_TEST_OUTPUT_DIR"`，验证回环认证、TCP/UDP 和 WARP 目标地址族。浏览器回归入口为 `tests/subscription-browser-smoke.js`。
 - `tests/live-vps-runtime.py`、`tests/live-subscription-check.py` 与 `tests/vps-metrics.py` 只在明确准备的环境运行。端到端结论需对应实际验证的环境和功能，包括 systemd、Nginx、Clash API 实时计数、Cloudflare 和公网 WS。报告、真实配置与测试输出放在仓库外。
+
+## 上游更新通知
+
+- [Upstream updates](.github/workflows/upstream-updates.yml) 每天检查 SBA 和 ArgoX 的默认分支与 GitHub Releases，也可手动运行。通知由 SMTP 发送，邮件包含更新链接，人工决定是否合入。
+- 在仓库 Actions Secrets 中设置 `UPSTREAM_SMTP_HOST`、`UPSTREAM_SMTP_USER`、`UPSTREAM_SMTP_PASSWORD` 和 `UPSTREAM_MAIL_TO`。`UPSTREAM_SMTP_PORT` 默认为 465（隐式 TLS），其他端口使用 STARTTLS。`UPSTREAM_MAIL_FROM` 可用于发件地址与 SMTP 用户名不同的服务。
+- `codex/upstream-monitor-state` 保存已通知的上游版本。邮件被 SMTP 接受后才更新状态，发送失败或邮件未配置时保留待通知变更。工作流的 `send_test_email` 用于验证投递，测试邮件不推进状态。

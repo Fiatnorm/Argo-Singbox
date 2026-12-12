@@ -2,7 +2,7 @@
 
 Argo-Singbox 在 Debian 或 Ubuntu 上部署并管理基于 Cloudflare Tunnel 的 Sing-box 服务。一个 Bash 入口提供安装、节点与订阅管理、分流、流量统计、诊断及节点备份。管理命令为 `ags`（也可用 `AGS`），默认使用简体中文。
 
-当前正式版本为 [`2026.12.12.01`](https://github.com/Fiatnorm/Argo-Singbox/releases/tag/2026.12.12.01)。测试版和正式版统一采用 `YYYY.MM.DD.NN`。
+[下载最新正式版](https://github.com/Fiatnorm/Argo-Singbox/releases/latest)
 
 ## 支持范围
 
@@ -30,7 +30,7 @@ curl -fsSL --retry 3 --connect-timeout 10 -O "$release_url/argo-singbox.sh" &&
   sudo bash argo-singbox.sh -i
 ```
 
-如需从文件安装，复制 [配置示例](argo-singbox.env.example)，填入自己的隧道域名与 Token，将文件放在仓库外并设置权限为 `600`。已安装实例可只写需要修改的字段，省略 UUID 会保留当前 UUID。脚本使用字段白名单解析配置。
+如需从文件安装，复制 [配置示例](argo-singbox.env.example)，填入自己的隧道域名与 Token，并将文件权限设为 `600`。已安装实例可只写需要修改的字段，省略 UUID 会保留当前 UUID。
 
 ```bash
 sudo bash argo-singbox.sh -i -f /path/to/argo-singbox.env
@@ -81,37 +81,9 @@ TCP Brutal 依赖 h2mux、启用开关和已加载的 `brutal` 内核模块。�
 | `/etc/systemd/system/argo-singbox-*` | Core、Tunnel 与流量采集服务 / 定时器 |
 | `/usr/local/bin/ags`、`/usr/local/bin/AGS` | 管理命令 |
 
-## 源码目录
+## 问题反馈
 
-```text
-Argo-Singbox/
-├── .github/workflows/mirror.yml   GitLab 镜像工作流
-├── .gitattributes                 行尾规则
-├── .gitignore                     本地材料和生成物
-├── AGENTS.md                      维护、测试与发布约束
-├── LICENSE                        GPL v3
-├── README.md                      安装与使用
-├── TERMINAL_UI_DESIGN.md           终端与订阅面板规范
-├── argo-singbox.env.example       配置示例
-├── argo-singbox.sh                 单文件入口
-├── argo-singbox.sh.sha256          入口校验和
-├── assets/                        订阅面板 HTML 与图标源文件
-├── scripts/embed-panel.py          同步内嵌 HTML
-└── tests/                         回归、回环、浏览器与 VPS 验证工具
-```
-
-单文件安装使用内嵌面板资源。维护面板时请同时保留源文件和同步工具。修改 HTML 后运行 `python scripts/embed-panel.py`，再按维护约束同步版本和校验和。
-
-### 开源仓库与本地材料
-
-- 从源码树移出历史审查记录、临时 VPS 测试报告和上游对照笔记。已经跟踪的文件需要随清理提交登记删除，`.gitignore` 只影响未跟踪文件。
-- 凭据、真实运行配置、UUID 订阅链接、生成的订阅与二维码、流量库和节点备份应留在私有位置。若有效凭据曾进入提交，另行处理凭据轮换及历史。
-- `reference/sba/` 是可选的本地只读 [SBA](https://github.com/fscarmen/sba) 对照树。个人编辑器设置、缓存、本地报告、日志与测试输出可以省略上传。统一忽略规则见 [.gitignore](.gitignore)。
-- 测试脚本随源码保留。若只分发安装资产，提供 `argo-singbox.sh` 和配套 SHA256。自行维护的派生仓库可按需保留镜像工作流。
-
-## 开发与验证
-
-在具备 Bash、GNU 工具、jq、SQLite、Python 和 Node.js 的 Linux 环境运行本地回归。完整最低检查、浏览器和真实环境验证入口见 [AGENTS.md](AGENTS.md)，界面行为见 [TERMINAL_UI_DESIGN.md](TERMINAL_UI_DESIGN.md)。
+遇到安装、更新或连接问题时，先运行 `sudo ags -x`。也可以通过 [GitHub Issues](https://github.com/Fiatnorm/Argo-Singbox/issues) 提供脚本版本、系统版本、复现步骤和诊断错误行。
 
 ## 许可证
 
