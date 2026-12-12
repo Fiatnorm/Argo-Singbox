@@ -1,0 +1,50 @@
+# Local upstream comparison checkout
+/reference/sba/
+
+# Historical maintenance material and local test output
+/CODE_REVIEW.md
+/UPSTREAM_PARITY.md
+/VPS_TEST_REPORT*.md
+/VPS_RETEST_REPORT*.md
+/DEBIAN_AUDIT_REPORT*.md
+/FINAL_AUDIT_*.md
+/test-output/
+/test-results/
+/playwright-report/
+/.playwright-cli/
+*.log
+
+# Private configuration and generated runtime data
+.env
+.env.*
+!.env.example
+argo-singbox.env
+nodes.conf
+nodes.txt
+sing-box.json
+subscription.txt
+subscription.base64
+subscription.clash.yaml
+subscription.sing-box.json
+subscription.auto.svg
+/abacus-ags-fiatnorm.json
+*.pem
+*.key
+traffic.db
+traffic.db-*
+argo-singbox-nodes-backup-*.tar.gz
+/config/
+/data/
+/subscriptions/
+/backup/
+
+# Local dependencies, bytecode and editor metadata
+/bin/
+node_modules/
+.venv/
+__pycache__/
+*.pyc
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
