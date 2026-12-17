@@ -65,7 +65,7 @@ set -- --traffic-collect
 eval "$dispatcher"
 [[ ! -s "${TEST_DIR}/requests" && "$SCRIPT_RUNS_REQUESTED" == 0 ]]
 reset_stats
-set -- -i --github-refreshed
+set -- -i --online-refreshed
 eval "$dispatcher" >"${TEST_DIR}/output"
 [[ "$(wc -l <"${TEST_DIR}/requests")" == 1 ]]
 grep -q '/get/' "${TEST_DIR}/requests"

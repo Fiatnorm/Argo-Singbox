@@ -24,4 +24,28 @@ tar -czf "$TEST_ROOT/current.tar.gz" -C "$TEST_ROOT/current" argo-singbox-nodes-
 tar -czf "$TEST_ROOT/old.tar.gz" -C "$TEST_ROOT/old" ags-nodes-backup
 validate_backup_archive "$TEST_ROOT/current.tar.gz"
 if (validate_backup_archive "$TEST_ROOT/old.tar.gz" >/dev/null 2>&1); then exit 1; fi
+# First install and reinstall both prompt after the preferred endpoint.
+ENV_FILE="$TEST_ROOT/argo-singbox.env"
+NODES_CONFIG="$TEST_ROOT/nodes.conf"
+load_env
+UUID=11111111-1111-4111-8111-111111111111 ARGO_DOMAIN=tunnel.example.com ARGO_TOKEN=test-token
+prompt_install_values >"$TEST_ROOT/first-install" <<'EOF'
+
+
+
+
+
+EOF
+grep -Fq '优选入口 [www.wto.org:443]' "$TEST_ROOT/first-install"
+grep -Fq 'Argo 回源端口 [3010]' "$TEST_ROOT/first-install"
+cp "$TEST_ROOT/current/argo-singbox-nodes-backup/nodes.conf" "$NODES_CONFIG"
+prompt_install_values >"$TEST_ROOT/reinstall" <<'EOF'
+
+
+
+
+4010
+EOF
+grep -Fq 'Argo 回源端口 [3010]' "$TEST_ROOT/reinstall"
+[[ "$ORIGIN_PORT" == 4010 ]]
 printf '%s\n' INSTALLER_NAMESPACE_SMOKE_OK

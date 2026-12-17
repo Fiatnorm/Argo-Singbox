@@ -70,7 +70,10 @@ grep -Eq '^  • geosite url UNDERhttps://geosite-explorer.pages.dev/$' "$TEST_D
 ! grep -Fq '可添加的 geosite' "$TEST_DIR/geosite"
 C_UNDERLINE=''
 ensure_nodes_config() { :; }
-systemctl() { return 0; }
+systemctl() {
+  if [[ "$1" == show && "$2" == "${TRAFFIC_TIMER}.timer" ]]; then printf 'waiting\n'; fi
+  return 0
+}
 traffic_collect() { return 0; }
 ss() { printf LISTEN; }
 curl() { printf 'HTTP/1.1 101 Switching Protocols\r\n'; }

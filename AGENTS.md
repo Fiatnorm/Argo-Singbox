@@ -20,12 +20,15 @@
 - 保留安装、更新、诊断、备份恢复和卸载。恢复使用当前节点归档格式。旧项目命名空间、平面目录、服务与历史归档需要人工处理，禁止自动接管或清理 `/etc/afs` 等外部位置。
 - UI 行为以 [TERMINAL_UI_DESIGN.md](TERMINAL_UI_DESIGN.md) 为准。语言独立保存在 `config/language`，由 `ags -l` 或控制中心 11 设置，配置导入不得覆盖。
 
+- 公开单字母参数及安装时的配置文件选项支持大小写，示例为 `ags -x`、`AGS -X` 和 `AGS -I -F 文件`。WARP SOCKS5 默认端口为 `40000`，同机启用时共享官方监听。
+
 ## 实现与发布
 
+- 公开下载和在线安装使用 GitHub 的 `main` 分支，R2Gate 仅用于测试分发。
 - 保持 `set -Eeuo pipefail`、LF、变量引用与 `mktemp`。配置文件权限为 `600`，`config/`、`data/` 为 `700`，`subscriptions/` 为 `755`。本地与导入配置均走字段白名单，禁止 source 外部配置。配置事务验证生成结果并在失败时恢复配置及面板资源。继续严格校验凭据、域名、端口、节点及备份归档。
 - 下载保留超时、重试、反代和适用的发布资产 SHA256 校验。官方 Sing-box 要验证版本及 `with_clash_api`。用 jq 1.7 可解析的表达式，括起对象值中的数组加法。Cloudflare WARP 通过 APT 安装时使用 `--no-install-recommends`。
 - 包含 Argo Tunnel 的服务就绪检查须确认本次启动的注册日志。日志中的其他 hostname 只提示用户核对映射，禁止自动改写域名。
-- 测试版和正式版统一使用 `YYYY.MM.DD.NN`，当天从 `.01` 起共用同一递增序号。GitHub 标签使用完整版本号，发布类型由 GitHub Release 的正式发布或预发布状态区分。修改脚本时同步 `VERSION`、README、终端设计稿和 `argo-singbox.sh.sha256`。提交、推送、建仓、发布需明确授权。
+- 测试版和正式版统一使用 `YYYY.MM.DD.NN`，当天从 `.01` 起共用同一递增序号。正式版本通过推送 GitHub 的 `main` 分支发布；发布流程不创建 GitHub Release 或版本标签，仓库 About 的 Website 字段留空。修改脚本时同步 `VERSION`、README、终端设计稿和 `argo-singbox.sh.sha256`。提交、推送、建仓、发布需明确授权。
 
 ## 验证
 

@@ -414,9 +414,9 @@ if (out('socks-SOCKS').type !== 'socks' || out('socks-SOCKS').version !== '5') t
 if (out('socks-SOCKS').server !== '2001:db8::1') throw Error('IPv6 URL host');
 if (out('socks-Socks2').type !== 'socks' || out('direct-Direct6').domain_resolver.strategy !== 'prefer_ipv6') throw Error('legacy egress');
 for (const tag of ['HTTP', 'SOCKS', 'Socks2']) {
-  const route = c.route.rules.find(x => x.inbound?.includes(tag) && x.action === "route");
-  if (route.outbound !== `socks-${tag}`) throw Error('node proxy route');
-  if (c.route.rules.indexOf(route) < c.route.rules.findIndex(x => x.outbound === 'warp')) throw Error('WARP priority');
+  const nodeRoutes = c.route.rules.filter(x => x.inbound?.includes(tag) && x.action === 'route');
+  if (nodeRoutes[0]?.outbound !== 'warp') throw Error('WARP priority');
+  if (nodeRoutes[1]?.outbound !== `socks-${tag}`) throw Error('node proxy route');
 }
 if (c.route.final !== 'direct') throw Error('direct fallback');
 NODE

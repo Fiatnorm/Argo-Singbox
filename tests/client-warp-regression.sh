@@ -8,6 +8,7 @@ trap 'rm -rf "$TEST_DIR"' EXIT
 WORK_DIR="$TEST_DIR/work"
 CONFIG_DIR="$WORK_DIR/config" DATA_DIR="$WORK_DIR/data" SUBSCRIPTION_DIR="$WORK_DIR/subscriptions"
 ENV_FILE="$CONFIG_DIR/argo-singbox.env" NODES_CONFIG="$CONFIG_DIR/nodes.conf"
+PEER_ENV_FILE="$TEST_DIR/peer.env"
 NODES_FILE="$DATA_DIR/nodes.txt" SING_BOX_CONFIG="$CONFIG_DIR/sing-box.json"
 SUB_FILE="$SUBSCRIPTION_DIR/subscription.txt" SUB_BASE64_FILE="$SUBSCRIPTION_DIR/subscription.base64"
 SUB_CLASH_FILE="$SUBSCRIPTION_DIR/subscription.clash.yaml" SUB_SING_BOX_FILE="$SUBSCRIPTION_DIR/subscription.sing-box.json"
@@ -28,6 +29,11 @@ Third|trojan|/third|03013|
 EOF
 validate_environment
 [[ "$SERVER_PORT:$ORIGIN_PORT:$STATS_API_PORT:$WARP_PROXY_PORT" == 443:3010:18085:40000 ]]
+printf "WARP_ENABLED='1'\nWARP_PROXY_PORT='40001'\n" >"$PEER_ENV_FILE"
+[[ "$(peer_warp_port)" == 40001 ]]
+if (validate_shared_warp_port >/dev/null 2>&1); then exit 1; fi
+WARP_PROXY_PORT=40001 validate_shared_warp_port
+rm -f "$PEER_ENV_FILE"
 validate_nodes_config
 grep -Fq '|3011|' "$NODES_CONFIG"
 cp "$NODES_CONFIG" "$TEST_DIR/valid.nodes"
@@ -74,6 +80,39 @@ if [[ -n "${AGS_TEST_OUTPUT_DIR:-}" ]]; then
   cp "$SING_BOX_CONFIG" "$AGS_TEST_OUTPUT_DIR/server.json"
   cp "$SUB_SING_BOX_FILE" "$AGS_TEST_OUTPUT_DIR/client.json"
 fi
+# Independent policies exclude that inbound from global rules, including global hits.
+set_node_warp_rule 'US "Premium" (02)' "$(normalize_node_warp_rule ipv4 all '')"
+set_node_warp_rule 'Back\slash' "$(normalize_node_warp_rule ipv6 private.test openai)"
+printf 'test ruleset\n' >"$RULE_SET_DIR/geosite-openai.srs"
+write_sing_box_config
+jq -e '
+  [.route.rules[] | select(.outbound == "warp" and .domain_suffix == ["example.com"]) | .inbound] == [["Third"]] and
+  any(.route.rules[]; .inbound == ["US \"Premium\" (02)"] and .action == "resolve" and .strategy == "ipv4_only" and (has("domain_suffix") | not)) and
+  any(.route.rules[]; .inbound == ["US \"Premium\" (02)"] and .action == "route" and .outbound == "warp" and (has("domain_suffix") | not)) and
+  any(.route.rules[]; .inbound == ["Back\\slash"] and .action == "resolve" and .strategy == "ipv6_only" and .domain_suffix == ["private.test"]) and
+  any(.route.rules[]; .inbound == ["Back\\slash"] and .outbound == "warp" and .rule_set == ["geosite-openai"]) and
+  any(.route.rules[]; .inbound == ["Back\\slash"] and .outbound == "socks-Back\\slash" and (has("domain_suffix") | not)) and
+  any(.route.rule_set[]; .tag == "geosite-openai")
+' "$SING_BOX_CONFIG" >/dev/null
+if [[ -n "${AGS_TEST_OUTPUT_DIR:-}" ]]; then
+  cp "$SING_BOX_CONFIG" "$AGS_TEST_OUTPUT_DIR/node-warp.json"
+fi
+save_env
+WARP_NODE_RULES=""
+load_env
+[[ "$(node_warp_rule 'Back\slash')" == ipv6:private.test:openai ]]
+set_node_warp_rule 'Back\slash' ''
+write_sing_box_config
+jq -e '
+  any(.route.rules[]; .inbound == ["Back\\slash"] and .outbound == "warp" and .domain_suffix == ["example.com"]) and
+  ((.route.rule_set // []) | length == 0)
+' "$SING_BOX_CONFIG" >/dev/null
+if [[ -n "${AGS_TEST_OUTPUT_DIR:-}" ]]; then
+  cp "$SING_BOX_CONFIG" "$AGS_TEST_OUTPUT_DIR/node-warp-restored.json"
+fi
+set_node_warp_rule 'US "Premium" (02)' ''
+if (normalize_node_warp_rule ipv4 'all,example.com' '' >/dev/null 2>&1); then exit 1; fi
+
 # Save/load round trip is literal, and shell expressions are never executed.
 save_env
 CLIENT_FINGERPRINT=chrome WARP_IP_FAMILY=ipv4
@@ -102,6 +141,7 @@ for fn in configure_client_fingerprint configure_warp_egress; do
 done
 # CRUD must preserve literal backslashes as well as JSON serialization.
 list_node_profiles() { :; }
+set_node_warp_rule 'Back\slash' ipv6:private.test:
 edit_node_profile >/dev/null <<'EOF'
 Back\slash
 Back\slash "Edited"
@@ -111,11 +151,14 @@ Back\slash "Edited"
 
 EOF
 grep -Fq 'Back\slash "Edited"|vmess|/slash|3012|' "$NODES_CONFIG"
+[[ "$(node_warp_rule 'Back\slash "Edited"')" == ipv6:private.test: ]]
+[[ -z "$(node_warp_rule 'Back\slash')" ]]
 delete_node_profile >/dev/null <<'EOF'
 Back\slash "Edited"
 y
 EOF
 if grep -Fq 'Back\slash "Edited"' "$NODES_CONFIG"; then exit 1; fi
+[[ -z "$(node_warp_rule 'Back\slash "Edited"')" ]]
 
 # An active warp-svc can precede availability of its control socket.
 WARP_ENABLED=1

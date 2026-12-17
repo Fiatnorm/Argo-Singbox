@@ -35,6 +35,10 @@ nginx() { :; }
 stat() { [[ "${*: -1}" == "$SUBSCRIPTION_DIR" ]] && printf 755 || printf 700; }
 detect_tcp_brutal() { IS_BRUTAL=true; [[ "$SCENARIO" != mixed ]] || IS_BRUTAL=false; }
 systemctl() {
+  if [[ "$1" == show && "$2" == "${TRAFFIC_TIMER}.timer" ]]; then
+    if [[ "$SCENARIO" == mixed ]]; then printf 'elapsed\n'; else printf 'waiting\n'; fi
+    return 0
+  fi
   [[ "$1" == is-active ]] || return 0
   [[ "$SCENARIO" != warp-failed || "${*: -1}" != warp-svc ]] || return 1
   [[ "$SCENARIO" != mixed || ( "${*: -1}" != "$CORE_SERVICE" && "${*: -1}" != "${TRAFFIC_TIMER}.timer" ) ]]

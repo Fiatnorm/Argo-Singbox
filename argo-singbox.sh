@@ -1,15 +1,14 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-VERSION="2026.12.12.01"
+VERSION="2026.12.17.05"
 PROJECT_NAME="Argo-Singbox"
 PROJECT_CODE="AGS"
 SCRIPT_NAME="argo-singbox.sh"
 CHECKSUM_NAME="argo-singbox.sh.sha256"
 COMMAND_NAME="ags"
 COMMAND_NAME_UPPER="AGS"
-PROJECT_REPO="Fiatnorm/Argo-Singbox"
-PROJECT_BRANCH="main"
+PROJECT_RELEASE_URL="https://raw.githubusercontent.com/Fiatnorm/Argo-Singbox/main"
 SING_BOX_REPO="SagerNet/sing-box"
 TCP_BRUTAL_REPO="apernet/tcp-brutal"
 TCP_BRUTAL_INSTALLER_REV="f11e52d88c7ad2285896de018c2d96d4687f0ab6"
@@ -21,6 +20,7 @@ CONFIG_DIR="${WORK_DIR}/config"
 DATA_DIR="${WORK_DIR}/data"
 SUBSCRIPTION_DIR="${WORK_DIR}/subscriptions"
 ENV_FILE="${CONFIG_DIR}/argo-singbox.env"
+PEER_ENV_FILE="/etc/argo-xray/config/argo-xray.env"
 SING_BOX_CONFIG="${CONFIG_DIR}/sing-box.json"
 NGINX_CONFIG="/etc/nginx/conf.d/argo-singbox.conf"
 NODES_FILE="${DATA_DIR}/nodes.txt"
@@ -42,10 +42,11 @@ ARGO_SERVICE="argo-singbox-tunnel"
 TRAFFIC_SERVICE="argo-singbox-traffic"
 TRAFFIC_TIMER="argo-singbox-traffic"
 
-DEFAULT_SERVER="polestar.com"
+DEFAULT_SERVER="www.wto.org"
 DEFAULT_SERVER_PORT="443"
 
 DEFAULT_ORIGIN_PORT=3010
+WARP_NODE_RULES=""
 DEFAULT_STATS_API_PORT=18085
 DEFAULT_BRUTAL_UP_MBPS=1000
 DEFAULT_BRUTAL_DOWN_MBPS=1000
@@ -100,6 +101,21 @@ UI_EN=(
   ['客户端指纹已更新']='Client fingerprint updated'
   ['WARP 出口']='WARP egress'
   ['WARP 出口无效.']='Invalid WARP egress.'
+  ['节点 WARP 设置']='Node WARP settings'
+  ['使用全局设置']='Using global settings'
+  ['设置独立规则']='Set independent rules'
+  ['恢复全局设置']='Restore global settings'
+  ['节点 WARP 配置无效.']='Invalid node WARP configuration.'
+  ['all 必须单独填写在域名规则中.']='Enter all by itself in the domain field.'
+  ['逗号分隔；单独输入 all 匹配所有目标；输入 - 清空当前字段.']='Comma-separated. Use all alone for every destination, or - to clear a field.'
+  ['WARP 地址族']='WARP address family'
+  ['Argo 回源端口']='Argo origin port'
+  ['另一项目正在使用 WARP SOCKS5 端口 ']='The other project uses WARP SOCKS5 port '
+  ['请使用该共享端口.']='Use that shared port.'
+  ['检测到另一项目, 保留共享的 Nginx, WARP 和通用工具.']='The other project is installed. Keeping shared Nginx, WARP and utilities.'
+  ['第三方系统脚本下载失败.']='The third-party system script could not be downloaded.'
+  ['Nginx 回源尚未提供当前订阅.']='The Nginx origin is not serving the current subscription yet.'
+  ['配置所需的本地端口已被占用: ']='A required local port is already in use: '
   ['WARP 出口选项无效.']='Invalid WARP egress option.'
   ['WARP 出口已更新']='WARP egress updated'
   ['出口选择']='Egress selection'
@@ -1073,8 +1089,14 @@ service_process_ids() {
     find "$base$group" -type f -name cgroup.procs -exec cat {} + 2>/dev/null || true
   done
 }
+traffic_timer_running() {
+  local state
+  state="$(systemctl show "${TRAFFIC_TIMER}.timer" -p SubState --value 2>/dev/null)" || return 1
+  [[ "$state" == waiting || "$state" == running ]]
+}
+
 traffic_timer_status() {
-  if systemctl is-active --quiet "${TRAFFIC_TIMER}.timer" 2>/dev/null; then
+  if traffic_timer_running; then
     ui_printf '已启用 · 每分钟'
   else ui_printf '未启用 · 定时器已停止'; fi
 }
@@ -1441,6 +1463,7 @@ load_env() {
   TCP_BRUTAL_ENABLED="${TCP_BRUTAL_ENABLED:-1}"
   OUTBOUND_IP_FAMILY="${OUTBOUND_IP_FAMILY:-auto}"
   CLIENT_FINGERPRINT="${CLIENT_FINGERPRINT:-chrome}"
+  WARP_NODE_RULES="${WARP_NODE_RULES:-}"
   WARP_IP_FAMILY="${WARP_IP_FAMILY:-ipv4}"
 }
 
@@ -1450,6 +1473,7 @@ ensure_project_layout() {
 }
 
 save_env() {
+  validate_node_warp_rules || return 1
   local old_umask temp
   old_umask="$(umask)"
   ensure_project_layout
@@ -1474,6 +1498,7 @@ save_env() {
     printf 'TCP_BRUTAL_ENABLED=%q\n' "$TCP_BRUTAL_ENABLED"
     printf 'OUTBOUND_IP_FAMILY=%q\n' "$OUTBOUND_IP_FAMILY"
     printf 'CLIENT_FINGERPRINT=%q\n' "$CLIENT_FINGERPRINT"
+    printf "WARP_NODE_RULES='%s'\n" "$WARP_NODE_RULES"
     printf 'WARP_IP_FAMILY=%q\n' "$WARP_IP_FAMILY"
   } >"$temp"
   chmod 600 "$temp"
@@ -1533,7 +1558,7 @@ valid_endpoint_host() {
 }
 config_import_key_allowed() {
   case "$1" in
-    UUID|ARGO_DOMAIN|SERVER|SERVER_PORT|ARGO_TOKEN|ORIGIN_PORT|WARP_ENABLED|WARP_PROXY_PORT|WARP_DOMAINS|WARP_GEOSITES|STATS_API_PORT|BRUTAL_UP_MBPS|BRUTAL_DOWN_MBPS|MULTIPLEX_ENABLED|TCP_BRUTAL_ENABLED|OUTBOUND_IP_FAMILY|CLIENT_FINGERPRINT|WARP_IP_FAMILY) return 0 ;;
+    UUID|ARGO_DOMAIN|SERVER|SERVER_PORT|ARGO_TOKEN|ORIGIN_PORT|WARP_ENABLED|WARP_PROXY_PORT|WARP_DOMAINS|WARP_NODE_RULES|WARP_GEOSITES|STATS_API_PORT|BRUTAL_UP_MBPS|BRUTAL_DOWN_MBPS|MULTIPLEX_ENABLED|TCP_BRUTAL_ENABLED|OUTBOUND_IP_FAMILY|CLIENT_FINGERPRINT|WARP_IP_FAMILY) return 0 ;;
     *) return 1 ;;
   esac
 }
@@ -1820,6 +1845,7 @@ validate_environment() {
   [[ "$TCP_BRUTAL_ENABLED" =~ ^[01]$ ]] || die "TCP Brutal 启停配置无效."
   [[ "$CLIENT_FINGERPRINT" =~ ^(chrome|firefox)$ ]] || die "客户端指纹无效."
   [[ "$WARP_IP_FAMILY" =~ ^(ipv4|ipv6)$ ]] || die "WARP 出口无效."
+  validate_node_warp_rules || return 1
   [[ "$WARP_ENABLED" =~ ^[01]$ ]] || die "WARP 启停配置无效."
   [[ "$OUTBOUND_IP_FAMILY" =~ ^(auto|ipv4|ipv6)$ ]] || die "节点落地 IP 配置无效."
   local port_key
@@ -1839,7 +1865,7 @@ validate_environment() {
     fi
     WARP_DOMAINS="$(normalize_warp_domains "$WARP_DOMAINS")" || return 1
     WARP_GEOSITES="$(normalize_warp_geosites "$WARP_GEOSITES")" || return 1
-    [[ -n "$WARP_DOMAINS$WARP_GEOSITES" ]] || die "WARP 至少需要一个域名或 geosite 分类."
+    validate_shared_warp_port || return 1
   fi
 }
 
@@ -1881,10 +1907,82 @@ normalize_warp_geosites() {
   printf '%s\n' "$output"
 }
 
+# Base64 keys preserve node labels containing whitespace and punctuation.
+node_warp_rule() {
+  local key record
+  local -a records
+  [[ -n "$WARP_NODE_RULES" ]] || return 0
+  key="$(printf '%s' "$1" | base64 -w0)" || return 1
+  IFS='~' read -ra records <<<"$WARP_NODE_RULES"
+  for record in "${records[@]}"; do
+    if [[ "$record" == "$key:"* ]]; then
+      printf '%s\n' "${record#*:}"
+      break
+    fi
+  done
+}
+
+set_node_warp_rule() {
+  local key record updated=""
+  local -a records
+  key="$(printf '%s' "$1" | base64 -w0)" || return 1
+  IFS='~' read -ra records <<<"$WARP_NODE_RULES"
+  for record in "${records[@]}"; do
+    [[ "$record" == "$key:"* ]] || updated+="${updated:+~}$record"
+  done
+  [[ -z "$2" ]] || updated+="${updated:+~}$key:$2"
+  WARP_NODE_RULES="$updated"
+}
+
+validate_node_warp_rules() {
+  local record key family domains geosites canonical seen="~"
+  local -a records
+  local format='^([A-Za-z0-9+/]+={0,2}):(ipv4|ipv6):([a-z0-9.,-]*):([a-z0-9_!@.,-]*)$'
+  [[ -n "$WARP_NODE_RULES" ]] || return 0
+  [[ "$WARP_NODE_RULES" != *~ ]] || die "节点 WARP 配置无效."
+  IFS='~' read -ra records <<<"$WARP_NODE_RULES"
+  for record in "${records[@]}"; do
+    [[ "$record" =~ $format ]] || die "节点 WARP 配置无效."
+    key="${BASH_REMATCH[1]}" family="${BASH_REMATCH[2]}" domains="${BASH_REMATCH[3]}" geosites="${BASH_REMATCH[4]}"
+    [[ "$seen" != *"~$key~"* ]] || die "节点 WARP 配置无效."
+    seen+="$key~"
+    canonical="$(normalize_node_warp_rule "$family" "$domains" "$geosites")" || return 1
+    [[ "$canonical" == "$family:$domains:$geosites" ]] || die "节点 WARP 配置无效."
+  done
+}
+
+normalize_node_warp_rule() {
+  local family="${1,,}" domains="$2" geosites
+  [[ "$family" == ipv4 || "$family" == ipv6 ]] || die "WARP 出口选项无效."
+  geosites="$(normalize_warp_geosites "$3")" || return 1
+  if [[ "${domains,,}" == all && -z "$geosites" ]]; then
+    printf '%s:all:\n' "$family"
+    return 0
+  fi
+  domains="$(normalize_warp_domains "$domains")" || return 1
+  [[ ",$domains," != *,all,* && ",$geosites," != *,all,* ]] ||
+    die "all 必须单独填写在域名规则中."
+  [[ -n "$domains$geosites" ]] || die "至少需要一个域名或 geosite 分类."
+  printf '%s:%s:%s\n' "$family" "$domains" "$geosites"
+}
+
+warp_geosite_categories() {
+  local tag policy categories="$WARP_GEOSITES"
+  [[ "$WARP_ENABLED" == 1 ]] || return 0
+  if [[ -s "$NODES_CONFIG" ]]; then
+    while IFS='|' read -r tag _ || [[ -n "$tag" ]]; do
+      policy="$(node_warp_rule "$tag")" || return 1
+      [[ -z "$policy" ]] || categories+=",${policy##*:}"
+    done <"$NODES_CONFIG"
+  fi
+  normalize_warp_geosites "$categories"
+}
+
+
 warp_domains_json() {
   local domain first=1 old_ifs="$IFS"
   IFS=','
-  for domain in $WARP_DOMAINS; do
+  for domain in $1; do
     ((first)) || printf ','
     first=0
     printf '"%s"' "$domain"
@@ -1895,7 +1993,7 @@ warp_domains_json() {
 warp_geosite_tags_json() {
   local category first=1 old_ifs="$IFS"
   IFS=','
-  for category in $WARP_GEOSITES; do
+  for category in $1; do
     [[ -n "$category" ]] || continue
     ((first)) || printf ','
     first=0
@@ -2047,11 +2145,12 @@ download() {
 }
 
 ensure_warp_geosite_files() {
-  local category target url stage old_ifs="$IFS"
-  [[ "$WARP_ENABLED" == "1" && -n "$WARP_GEOSITES" ]] || return 0
+  local category target url stage categories old_ifs="$IFS"
+  categories="$(warp_geosite_categories)" || return 1
+  [[ -n "$categories" ]] || return 0
   install -d -m 700 "$RULE_SET_DIR"
   IFS=','
-  for category in $WARP_GEOSITES; do
+  for category in $categories; do
     target="${RULE_SET_DIR}/geosite-${category}.srs"
     [[ -s "$target" ]] && continue
     stage="$(mktemp "${RULE_SET_DIR}/.geosite-${category}.XXXXXX")"
@@ -2071,8 +2170,8 @@ fetch_latest_installer() {
   local target="$1" checksum expected attempt
   checksum="$(mktemp)"
   for attempt in {1..3}; do
-    download "https://raw.githubusercontent.com/${PROJECT_REPO}/${PROJECT_BRANCH}/${CHECKSUM_NAME}" "$checksum"
-    download "https://raw.githubusercontent.com/${PROJECT_REPO}/${PROJECT_BRANCH}/${SCRIPT_NAME}" "$target"
+    download "${PROJECT_RELEASE_URL}/${CHECKSUM_NAME}" "$checksum"
+    download "${PROJECT_RELEASE_URL}/${SCRIPT_NAME}" "$target"
     expected="$(awk -v script="$SCRIPT_NAME" '$2 == script || $2 == "*" script {print $1; exit}' "$checksum")"
     if [[ "$expected" =~ ^[a-fA-F0-9]{64}$ ]] &&
       printf '%s  %s\n' "$expected" "$target" | sha256sum -c - >/dev/null; then
@@ -2090,7 +2189,7 @@ fetch_latest_installer() {
 install_dependencies() {
   command -v apt-get >/dev/null 2>&1 || die "轻量版仅支持使用 apt 的 Debian/Ubuntu."
   apt-get update
-  DEBIAN_FRONTEND=noninteractive apt-get install -y curl ca-certificates nginx openssl tar unzip qrencode jq sqlite3 util-linux
+  DEBIAN_FRONTEND=noninteractive apt-get install -y curl ca-certificates nginx openssl tar unzip qrencode jq sqlite3 util-linux iproute2
 }
 
 install_cloudflare_warp() {
@@ -2145,9 +2244,35 @@ install_cloudflare_warp() {
   green "Cloudflare WARP 客户端安装完成."
 }
 
+# Read the sibling's generated WARP fields without evaluating shell code.
+peer_warp_port() {
+  local key value enabled=0 port=""
+  [[ -r "$PEER_ENV_FILE" ]] || return 0
+  while IFS='=' read -r key value; do
+    case "$key" in
+      WARP_ENABLED) enabled="${value//[\'\"]/}" ;;
+      WARP_PROXY_PORT) port="${value//[\'\"]/}" ;;
+    esac
+  done <"$PEER_ENV_FILE"
+  if [[ "$enabled" == 1 ]] && valid_port "$port"; then
+    printf '%s\n' "$((10#$port))"
+  fi
+}
+
+validate_shared_warp_port() {
+  local peer_port
+  [[ "$WARP_ENABLED" == 1 ]] || return 0
+  peer_port="$(peer_warp_port)" || return 1
+  if [[ -n "$peer_port" && "$((10#$WARP_PROXY_PORT))" != "$peer_port" ]]; then
+    die "另一项目正在使用 WARP SOCKS5 端口 ${peer_port}. 请使用该共享端口."
+  fi
+}
+
 configure_warp_proxy() {
   local mode="${1:-prompt}" attempt
   [[ "$WARP_ENABLED" == "1" ]] || return 0
+  validate_shared_warp_port || return 1
+  [[ "$(warp_status)" != "已启用 · 运行中"* ]] || return 0
   install_cloudflare_warp "$mode"
   systemctl enable --now warp-svc >/dev/null 2>&1 || die "无法启动 warp-svc."
   # The service can be active before warp-cli can connect to its control socket.
@@ -2287,11 +2412,13 @@ local_cloudflared_version() {
 write_sing_box_config() (
   local config_target="${1:-$SING_BOX_CONFIG}" check_binary="${2:-${BIN_DIR}/sing-box}"
   local tag protocol path port socks first=1 values host proxy_port username password brutal_value multiplex_json category outbound_family direct_fields proxy_type
+  local policy family rule_domains rule_geosites categories match
   ensure_project_layout || return 1
   ensure_nodes_config
   validate_environment
   validate_nodes_config
-  ensure_warp_geosite_files
+  categories="$(warp_geosite_categories)" || return 1
+  ensure_warp_geosite_files || return 1
   detect_tcp_brutal
   if [[ "${OUTBOUND_IP_FAMILY:-auto}" == auto ]]; then detect_public_ips; fi
   outbound_family="$(effective_outbound_ip_family)" ||
@@ -2349,20 +2476,26 @@ write_sing_box_config() (
   if [[ "$WARP_ENABLED" == "1" ]]; then
     printf '{"action":"sniff"}' >>"$SING_BOX_CONFIG"
     first=0
-    if [[ -n "$WARP_DOMAINS" ]]; then
-      printf ',{"domain_suffix":[' >>"$SING_BOX_CONFIG"
-      warp_domains_json >>"$SING_BOX_CONFIG"
-      printf '],"action":"resolve","server":"local","strategy":"%s_only"},{"domain_suffix":[' "$WARP_IP_FAMILY" >>"$SING_BOX_CONFIG"
-      warp_domains_json >>"$SING_BOX_CONFIG"
-      printf '],"action":"route","outbound":"warp"}' >>"$SING_BOX_CONFIG"
-    fi
-    if [[ -n "$WARP_GEOSITES" ]]; then
-      printf ',{"rule_set":[' >>"$SING_BOX_CONFIG"
-      warp_geosite_tags_json >>"$SING_BOX_CONFIG"
-      printf '],"action":"resolve","server":"local","strategy":"%s_only"},{"rule_set":[' "$WARP_IP_FAMILY" >>"$SING_BOX_CONFIG"
-      warp_geosite_tags_json >>"$SING_BOX_CONFIG"
-      printf '],"action":"route","outbound":"warp"}' >>"$SING_BOX_CONFIG"
-    fi
+    while IFS='|' read -r tag _ || [[ -n "$tag" ]]; do
+      policy="$(node_warp_rule "$tag")" || return 1
+      IFS=: read -r family rule_domains rule_geosites <<<"${policy:-$WARP_IP_FAMILY:$WARP_DOMAINS:$WARP_GEOSITES}"
+      tag="$(json_escape "$tag")"
+      if [[ -n "$policy" && "$rule_domains" == all ]]; then
+        printf ',{"inbound":["%s"],"action":"resolve","server":"local","strategy":"%s_only"},{"inbound":["%s"],"action":"route","outbound":"warp"}' \
+          "$tag" "$family" "$tag" >>"$SING_BOX_CONFIG"
+        continue
+      fi
+      if [[ -n "$rule_domains" ]]; then
+        printf -v match '"inbound":["%s"],"domain_suffix":[%s]' "$tag" "$(warp_domains_json "$rule_domains")"
+        printf ',{%s,"action":"resolve","server":"local","strategy":"%s_only"},{%s,"action":"route","outbound":"warp"}' \
+          "$match" "$family" "$match" >>"$SING_BOX_CONFIG"
+      fi
+      if [[ -n "$rule_geosites" ]]; then
+        printf -v match '"inbound":["%s"],"rule_set":[%s]' "$tag" "$(warp_geosite_tags_json "$rule_geosites")"
+        printf ',{%s,"action":"resolve","server":"local","strategy":"%s_only"},{%s,"action":"route","outbound":"warp"}' \
+          "$match" "$family" "$match" >>"$SING_BOX_CONFIG"
+      fi
+    done <"$NODES_CONFIG"
   fi
   while IFS='|' read -r tag protocol path port socks; do
     tag="$(json_escape "$tag")"
@@ -2375,14 +2508,14 @@ write_sing_box_config() (
     printf '{"inbound":["%s"],"action":"route","outbound":"%s-%s"}' "$tag" "$proxy_type" "$tag" >>"$SING_BOX_CONFIG"
   done <"$NODES_CONFIG"
   printf ']' >>"$SING_BOX_CONFIG"
-  if [[ -n "$WARP_GEOSITES" ]]; then
+  if [[ -n "$categories" ]]; then
     printf ',"rule_set":[' >>"$SING_BOX_CONFIG"; first=1
     while IFS= read -r category; do
       [[ -n "$category" ]] || continue
       ((first)) || printf ',' >>"$SING_BOX_CONFIG"; first=0
       printf '{"type":"local","tag":"geosite-%s","format":"binary","path":"%s/geosite-%s.srs"}' \
         "$category" "$RULE_SET_DIR" "$category" >>"$SING_BOX_CONFIG"
-    done < <(tr ',' '\n' <<<"$WARP_GEOSITES")
+    done < <(tr ',' '\n' <<<"$categories")
     printf ']' >>"$SING_BOX_CONFIG"
   fi
   printf ',"final":"direct"}}\n' >>"$SING_BOX_CONFIG"
@@ -2881,13 +3014,16 @@ SVG
   done
 )
 
-write_nginx_config() {
+write_nginx_config() (
   local tag protocol path port socks
   ensure_nodes_config
   validate_environment
   validate_nodes_config
   write_subscription_panel
-  cat >"$NGINX_CONFIG" <<EOF
+  local staged
+  staged="$(mktemp "${NGINX_CONFIG}.XXXXXX")" || return 1
+  trap 'rm -f -- "$staged"' EXIT
+  cat >"$staged" <<EOF || return 1
 map \$http_upgrade \$ags_ws_connection {
     default "";
     ~*^websocket$ upgrade;
@@ -2916,14 +3052,14 @@ server {
 
 EOF
   while IFS='|' read -r tag protocol path port socks; do
-    cat >>"$NGINX_CONFIG" <<EOF
+    cat >>"$staged" <<EOF || return 1
     location = ${path} {
         if (\$ags_ws_connection = "") { return 404; }
         proxy_pass http://127.0.0.1:${port};
     }
 EOF
   done <"$NODES_CONFIG"
-  cat >>"$NGINX_CONFIG" <<EOF
+  cat >>"$staged" <<EOF || return 1
     location = /${UUID} {
         return 302 /${UUID}/;
     }
@@ -2974,8 +3110,9 @@ EOF
     location / { return 404; }
 }
 EOF
+  chmod 644 "$staged" && mv -f -- "$staged" "$NGINX_CONFIG" || return 1
   nginx -t
-}
+)
 
 write_services() {
   cat >"/etc/systemd/system/${CORE_SERVICE}.service" <<EOF
@@ -3037,8 +3174,7 @@ EOF
 Description=Argo-Singbox 流量统计定时器
 
 [Timer]
-OnBootSec=1min
-OnUnitActiveSec=1min
+OnCalendar=minutely
 AccuracySec=10s
 Persistent=true
 Unit=${TRAFFIC_SERVICE}.service
@@ -3161,11 +3297,13 @@ SQL
 )
 
 ensure_traffic_timer_running() {
-  systemctl is-active --quiet "${TRAFFIC_TIMER}.timer" && return 0
+  traffic_timer_running && return 0
   [[ -f "/etc/systemd/system/${TRAFFIC_SERVICE}.service" &&
     -f "/etc/systemd/system/${TRAFFIC_TIMER}.timer" ]] || return 1
   systemctl daemon-reload >/dev/null 2>&1 &&
-    systemctl enable --now "${TRAFFIC_TIMER}.timer" >/dev/null 2>&1
+    systemctl enable "${TRAFFIC_TIMER}.timer" >/dev/null 2>&1 &&
+    systemctl restart "${TRAFFIC_TIMER}.timer" >/dev/null 2>&1 &&
+    traffic_timer_running
 }
 
 traffic_reset() (
@@ -3328,7 +3466,7 @@ traffic_statistics_menu() {
   [[ -n "$reset_at" ]] || reset_at="$(sqlite3 "$TRAFFIC_DB" "SELECT value FROM meta WHERE key='started_at';")"
   brand "${PROJECT_NAME} · 流量统计" back
   subsection "统计状态"
-  state_value "定时采集" "$({ systemctl is-active --quiet "${TRAFFIC_TIMER}.timer" && ui_printf '已启用 · 每分钟'; } || ui_printf '未启用 · 原因: 定时器已停止')"
+  state_value "定时采集" "$(traffic_timer_status)"
   key_value "统计起点" "${reset_at:-未知}"
   key_value "最近采集" "${last_collect:-尚未采集}"
   ((collected)) || yellow "Clash API 暂不可读 · 当前显示 SQLite 累计值"
@@ -3590,7 +3728,7 @@ health_check() {
         ((HEALTH_CHECK_ERRORS+=1))
       fi
     done
-    if systemctl is-active --quiet "${TRAFFIC_TIMER}.timer"; then
+    if traffic_timer_running; then
       green "流量统计定时器运行正常."
     else
       red "流量统计定时器未运行."
@@ -3698,6 +3836,11 @@ prompt_install_values() {
   endpoint="${endpoint:-${SERVER}:${SERVER_PORT}}"
   parse_endpoint "$endpoint"
   valid_domain "$ARGO_DOMAIN" || die "Argo 域名无效 · 请输入有效域名"
+  read_input "Argo 回源端口 [${ORIGIN_PORT}]: " value
+  value="${value:-$ORIGIN_PORT}"
+  valid_port "$value" || die "Argo 回源端口无效 · 端口范围必须为 1-65535"
+  ORIGIN_PORT="$((10#$value))"
+  validate_environment || die "安装配置无效."
 }
 
 parse_endpoint() {
@@ -3716,6 +3859,22 @@ parse_endpoint() {
   valid_port "$port" || die "优选入口端口无效 · 端口范围必须为 1-65535"
   SERVER="$host"
   SERVER_PORT="$((10#$port))"
+}
+
+reload_origin() {
+  local attempt
+  if systemctl is-active --quiet nginx; then
+    systemctl reload nginx || return 1
+  else
+    systemctl start nginx || return 1
+  fi
+  for attempt in {1..20}; do
+    curl -fsS --noproxy '*' --head --max-time 1 -o /dev/null \
+      -H "Host: ${ARGO_DOMAIN}" "http://127.0.0.1:$((10#$ORIGIN_PORT))/${UUID}/raw" >/dev/null 2>&1 && return 0
+    sleep 0.25
+  done
+  red "Nginx 回源尚未提供当前订阅."
+  return 1
 }
 
 assert_service_names_available() {
@@ -3780,7 +3939,7 @@ install_project() {
   control_panel
   subsection "安装准备"
   menu_hint "输入 0 可取消本次安装."
-  if [[ "$install_mode" == "github" ]]; then
+  if [[ "$install_mode" == "online" ]]; then
     latest_installer="$(mktemp)"
     info "正在获取最新安装脚本..."
     fetch_latest_installer "$latest_installer"
@@ -3790,7 +3949,7 @@ install_project() {
       create_local_command "$latest_installer"
       rm -f "$latest_installer"
       green "脚本已更新, 正在使用新版继续安装."
-      exec bash "$LOCAL_SCRIPT" -i --github-refreshed
+      exec bash "$LOCAL_SCRIPT" -i --online-refreshed
     fi
     rm -f "$latest_installer"
     green "当前脚本已是最新版本."
@@ -3800,6 +3959,8 @@ install_project() {
 
 
   load_env
+  local previous_origin=0
+  if valid_port "$ORIGIN_PORT"; then previous_origin=$((10#$ORIGIN_PORT)); fi
   if [[ -n "$import_file" ]]; then
     load_config_file "$import_file"
     ensure_uuid
@@ -3807,11 +3968,38 @@ install_project() {
   else
     prompt_install_values
   fi
+  if [[ -f "$NODES_CONFIG" ]]; then
+    validate_nodes_config
+    if ((10#$ORIGIN_PORT != previous_origin)); then
+      local origin_listeners
+      origin_listeners="$(ss -lntH "sport = :$((10#$ORIGIN_PORT))")" ||
+        die "无法检查监听端口 ${ORIGIN_PORT}."
+      [[ -z "$origin_listeners" ]] || die "端口 ${ORIGIN_PORT} 已被占用, 请释放该端口或更改回源端口."
+    fi
+  else
+    local last_node_port=$((10#$ORIGIN_PORT + 3))
+    ((last_node_port <= 65535)) || die "端口过大, 无法为全部节点顺延监听端口."
+    ((10#$STATS_API_PORT < 10#$ORIGIN_PORT || 10#$STATS_API_PORT > last_node_port)) ||
+      die "顺延后的节点端口会占用流量统计 API 端口 ${STATS_API_PORT}."
+    if [[ "$WARP_ENABLED" == 1 ]]; then
+      ((10#$WARP_PROXY_PORT < 10#$ORIGIN_PORT || 10#$WARP_PROXY_PORT > last_node_port)) ||
+        die "顺延后的节点端口会占用 WARP SOCKS5 端口 ${WARP_PROXY_PORT}."
+    fi
+  fi
+  detect_arch
+  printf '\n'
+  install_dependencies
+  if [[ ! -f "$NODES_CONFIG" ]]; then
+    local listen_port listeners
+    for listen_port in "$STATS_API_PORT" "$ORIGIN_PORT" "$((10#$ORIGIN_PORT + 1))" "$((10#$ORIGIN_PORT + 2))" "$((10#$ORIGIN_PORT + 3))"; do
+      listeners="$(ss -lntH "sport = :$((10#$listen_port))")" ||
+        die "无法检查监听端口 ${listen_port}."
+      [[ -z "$listeners" ]] || die "配置所需的本地端口已被占用: ${listen_port}"
+    done
+  fi
   ensure_project_layout
   ensure_nodes_config
   validate_nodes_config
-  detect_arch
-  install_dependencies
   ensure_warp_geosite_files
   configure_warp_proxy auto
   assert_service_names_available
@@ -3854,7 +4042,8 @@ install_project() {
     report_node_port_owners >&2
     die "节点端口仍被未知进程占用.为避免终止第三方服务, 安装已停止."
   fi
-  systemctl restart nginx "$CORE_SERVICE" "$ARGO_SERVICE" "${TRAFFIC_TIMER}.timer"
+  reload_origin
+  systemctl restart "$CORE_SERVICE" "$ARGO_SERVICE" "${TRAFFIC_TIMER}.timer"
   if ! wait_for_services; then
     yellow "服务尚未全部启动, 请运行诊断."
   fi
@@ -3867,6 +4056,9 @@ install_project() {
   runtime_overview
   key_value "节点文件" "$NODES_FILE"
   key_value "管理命令" "${COMMAND_NAME} / ${COMMAND_NAME_UPPER}"
+  if ((10#$ORIGIN_PORT != previous_origin)); then
+    yellow "请同步确认 Cloudflare Public Hostname Service 为 http://127.0.0.1:${ORIGIN_PORT}"
+  fi
   show_install_nodes
 }
 
@@ -3882,7 +4074,7 @@ install_menu() {
   read_choice "请选择: "; choice="$REPLY"
   case "$choice" in
     1) install_project local ;;
-    2) install_project github ;;
+    2) install_project online ;;
     0) exit 0 ;;
     *) die "无效选项: ${choice:-空}(请输入 0, 1 或 2)" ;;
   esac
@@ -3929,15 +4121,39 @@ restore_config_snapshot() {
   return "$failed"
 }
 
+check_changed_listeners() {
+  local snapshot="$1" port previous current listeners
+  local -A previous_ports=()
+  previous="$(
+    ENV_FILE="$snapshot/${ENV_FILE##*/}"
+    load_env
+    printf '%s\n' "$ORIGIN_PORT" "$STATS_API_PORT"
+    if [[ -f "$snapshot/${NODES_CONFIG##*/}" ]]; then
+      awk -F'|' '{print $4+0}' "$snapshot/${NODES_CONFIG##*/}"
+    fi
+  )" || return 1
+  while IFS= read -r port; do
+    [[ -z "$port" ]] || previous_ports["$((10#$port))"]=1
+  done <<<"$previous"
+  current="$(awk -F'|' '{print $4+0}' "$NODES_CONFIG")" || return 1
+  while IFS= read -r port; do
+    [[ ! -v 'previous_ports[$port]' ]] || continue
+    listeners="$(ss -lntH "sport = :${port}")" ||
+      { red "无法检查监听端口 ${port}."; return 1; }
+    [[ -z "$listeners" ]] || { red "配置所需的本地端口已被占用: ${port}"; return 1; }
+  done < <(printf '%s\n' "$((10#$ORIGIN_PORT))" "$((10#$STATS_API_PORT))" "$current")
+}
+
 apply_runtime_config() {
   local snapshot="${CONFIG_SNAPSHOT:-}"
   local success_message="${1:-配置已生效}"
-  local file previous changed=0 restart_attempted=0 applied=0
-  local services=(nginx "$CORE_SERVICE" "$ARGO_SERVICE")
+  local file previous changed=0 restart_attempted=0 applied=0 nginx_touched=0 timer_touched=0
+  local timer_unit="/etc/systemd/system/${TRAFFIC_TIMER}.timer"
+  local services=("$CORE_SERVICE" "$ARGO_SERVICE")
   [[ -n "$snapshot" && -d "$snapshot" ]] || die "缺少配置事务快照."
   info "应用配置"
   # Keep fatal validation exits inside the transaction so rollback still runs.
-  if (save_env && write_sing_box_config && generate_nodes && write_nginx_config && write_services); then
+  if (write_sing_box_config && check_changed_listeners "$snapshot" && save_env && generate_nodes && write_nginx_config && write_services); then
     while IFS='|' read -r file _; do
       previous="$snapshot/${file##*/}"
       [[ -e "$file" || -e "$previous" ]] || continue
@@ -3950,8 +4166,19 @@ apply_runtime_config() {
       applied=1
     elif systemctl daemon-reload; then
       restart_attempted=1
-      if systemctl restart "${services[@]}" && wait_for_services "${services[@]}"; then
-        applied=1
+      if systemctl restart "${services[@]}"; then
+        previous="$snapshot/${NGINX_CONFIG##*/}"
+        if [[ -e "$NGINX_CONFIG" || -e "$previous" ]] && ! cmp -s -- "$NGINX_CONFIG" "$previous"; then
+          nginx_touched=1
+        fi
+        if { (( ! nginx_touched )) || reload_origin; } && wait_for_services "${services[@]}"; then
+          applied=1
+          previous="$snapshot/${timer_unit##*/}"
+          if [[ -f "$timer_unit" ]] && ! cmp -s -- "$timer_unit" "$previous"; then
+            timer_touched=1
+            systemctl try-restart "${TRAFFIC_TIMER}.timer" || applied=0
+          fi
+        fi
       fi
     fi
   fi
@@ -3962,7 +4189,7 @@ apply_runtime_config() {
     return 0
   fi
   red "配置验证失败 · 正在恢复修改前配置"
-  report_runtime_config_failure "${services[@]}"
+  if ((restart_attempted)); then report_runtime_config_failure "${services[@]}"; fi
   if ! restore_config_snapshot "$snapshot"; then
     unset CONFIG_SNAPSHOT
     die "配置恢复失败, 请保留快照并手工恢复: ${snapshot}"
@@ -3976,6 +4203,8 @@ apply_runtime_config() {
   if ((restart_attempted)); then
     systemctl restart "${services[@]}" 2>/dev/null || true
   fi
+  if ((nginx_touched)); then reload_origin 2>/dev/null || true; fi
+  if ((timer_touched)); then systemctl try-restart "${TRAFFIC_TIMER}.timer" 2>/dev/null || true; fi
   die "配置未生效 · 已恢复修改前配置"
 }
 
@@ -4104,6 +4333,7 @@ delete_node_profile() {
   read_input "确认删除节点 ${tag}? [y/N]: " answer
   is_confirmed "$answer" || { yellow "已取消删除 · 配置未变更"; return 0; }
   begin_config_change
+  set_node_warp_rule "$tag" "" || return 1
   temp="$(mktemp)"
   AGS_WANTED="$tag" awk -F'|' 'BEGIN {wanted=ENVIRON["AGS_WANTED"]} $1 != wanted' "$NODES_CONFIG" >"$temp"
   install -m 600 "$temp" "$NODES_CONFIG"
@@ -4160,6 +4390,12 @@ edit_node_profile() {
   fi
   socks="$new_socks"
   begin_config_change
+  if [[ "$wanted" != "$tag" ]]; then
+    local policy
+    policy="$(node_warp_rule "$wanted")" || return 1
+    set_node_warp_rule "$wanted" "" || return 1
+    set_node_warp_rule "$tag" "$policy" || return 1
+  fi
   temp="$(mktemp)"
   AGS_WANTED="$wanted" AGS_TAG="$tag" awk -F'|' -v OFS='|' -v protocol="$protocol" \
     -v path="$path" -v port="$port" -v socks="$socks" \
@@ -4203,7 +4439,6 @@ configure_warp_geosites() {
         done
         IFS="$old_ifs"
         [[ "$output" != "$WARP_GEOSITES" ]] || die "未找到 geosite 分类: ${normalized}"
-        [[ -n "$output$WARP_DOMAINS" ]] || die "不能删除最后一个 WARP 目标."
         begin_config_change
         WARP_GEOSITES="$output"
         apply_runtime_config
@@ -4246,7 +4481,6 @@ configure_warp_domains() {
         done
         IFS="$old_ifs"
         [[ "$output" != "$WARP_DOMAINS" ]] || die "未找到 WARP 域名: ${normalized}"
-        [[ -n "$output$WARP_GEOSITES" ]] || die "不能删除最后一个 WARP 目标."
         begin_config_change
         WARP_DOMAINS="$output"
         apply_runtime_config
@@ -4300,8 +4534,57 @@ configure_client_fingerprint() {
   apply_runtime_config "客户端指纹已更新"
 }
 
+configure_node_warp() {
+  local tag policy choice family="$WARP_IP_FAMILY" domains="" geosites=""
+  brand "${PROJECT_NAME} · 节点 WARP 设置" default
+  validate_nodes_config
+  list_node_profiles
+  read_input "节点标签: " tag
+  [[ -n "$tag" ]] || return 0
+  ARGO_NODE_TAG="$tag" awk -F'|' '$1 == ENVIRON["ARGO_NODE_TAG"] {found=1} END {exit !found}' "$NODES_CONFIG" ||
+    die "未找到节点: ${tag}"
+  policy="$(node_warp_rule "$tag")" || return 1
+  if [[ -n "$policy" ]]; then
+    IFS=: read -r family domains geosites <<<"$policy"
+    key_value "域名规则" "${domains:-无}"
+    key_value "geosite 规则" "${geosites:-无}"
+    key_value "WARP 出口" "warp-${family/ipv/IPv}"
+  else
+    key_value "WARP" "使用全局设置"
+  fi
+  menu_item 1 "设置独立规则"
+  menu_item 2 "恢复全局设置"
+  menu_item 0 "退出脚本"
+  ui_line
+  read_choice "请选择: "; choice="$REPLY"
+  case "$choice" in
+    1)
+      menu_hint "逗号分隔；单独输入 all 匹配所有目标；输入 - 清空当前字段."
+      read_input "域名规则 [默认]: " choice
+      domains="${choice:-$domains}"
+      [[ "$domains" != - ]] || domains=""
+      if [[ "${domains,,}" == all ]]; then
+        geosites=""
+      else
+        read_input "geosite 规则 [默认]: " choice
+        geosites="${choice:-$geosites}"
+        [[ "$geosites" != - ]] || geosites=""
+      fi
+      read_input "WARP 地址族 [${family^^}]: " choice
+      policy="$(normalize_node_warp_rule "${choice:-$family}" "$domains" "$geosites")" || return 1
+      ;;
+    2) [[ -n "$policy" ]] || return 0; policy="" ;;
+    0) exit 0 ;;
+    *) die "无效选项: ${choice:-空}" ;;
+  esac
+  begin_config_change
+  set_node_warp_rule "$tag" "$policy" || return 1
+  apply_runtime_config
+}
+
+
 configure_warp() {
-  local choice port targets geosites answer
+  local default_port choice port targets geosites answer
   brand "${PROJECT_NAME} · WARP 分流" back
   subsection "当前状态"
   state_value "WARP" "$(warp_status)"
@@ -4317,6 +4600,7 @@ configure_warp() {
   menu_item 4 "geosite 规则"
   section "出口选择"
   menu_item 5 "WARP 出口"
+  menu_item 6 "节点 WARP 设置"
   menu_item 0 "退出脚本"
   ui_line
   read_choice "请选择: "; choice="$REPLY"
@@ -4329,8 +4613,10 @@ configure_warp() {
         key_value "域名规则" "${WARP_DOMAINS:-无}"
         key_value "geosite 规则" "${WARP_GEOSITES:-无}"
         section "修改配置"
-        read_input "WARP 本地 SOCKS5 端口 [${WARP_PROXY_PORT}]: " port
-        port="${port:-$WARP_PROXY_PORT}"
+        default_port="$(peer_warp_port)" || return 1
+        default_port="${default_port:-$WARP_PROXY_PORT}"
+        read_input "WARP 本地 SOCKS5 端口 [${default_port}]: " port
+        port="${port:-$default_port}"
         port="$(normalize_port "$port")" || die "WARP 代理端口无效."
         ((10#$port != 10#$ORIGIN_PORT)) || die "WARP 代理端口不能占用 Argo 回源端口 ${ORIGIN_PORT}."
         ((10#$port != 10#$STATS_API_PORT)) || die "WARP 代理端口不能占用流量统计 API 端口 ${STATS_API_PORT}."
@@ -4344,7 +4630,6 @@ configure_warp() {
         menu_hint_link "geosite url" "https://geosite-explorer.pages.dev/"
         read_input "geosite 规则 [默认]: " geosites
         geosites="$(normalize_warp_geosites "${geosites:-$WARP_GEOSITES}")"
-        [[ -n "$targets$geosites" ]] || die "至少需要一个域名或 geosite 分类."
         begin_config_change
         WARP_ENABLED=1; WARP_PROXY_PORT="$port"; WARP_DOMAINS="$targets"; WARP_GEOSITES="$geosites"
         ensure_warp_geosite_files
@@ -4361,8 +4646,9 @@ configure_warp() {
       3) configure_warp_domains ;;
       4) configure_warp_geosites ;;
       5) configure_warp_egress ;;
+      6) configure_node_warp ;;
       0) exit 0 ;;
-      *) die "无效选项: ${choice:-空}(请输入 0 到 5)" ;;
+      *) die "无效选项: ${choice:-空}(请输入 0 到 6)" ;;
   esac
 }
 
@@ -4974,7 +5260,7 @@ manage_services() {
   state_value "Argo Tunnel" "$(service_status "$ARGO_SERVICE")"
   state_value "Sing-box Core" "$(service_status "$CORE_SERVICE")"
   if systemctl list-unit-files "${TRAFFIC_TIMER}.timer" --no-legend 2>/dev/null | grep -q "^${TRAFFIC_TIMER}.timer"; then
-    if systemctl is-active --quiet "${TRAFFIC_TIMER}.timer"; then traffic_status="已启用 · 每分钟"; else traffic_status="未启用 · 定时器已停止"; fi
+    traffic_status="$(traffic_timer_status)"
   else
     traffic_status="未安装"
   fi
@@ -5095,8 +5381,8 @@ sync_versions() {
   fi
 }
 
-manage_bbr() {
-  local answer
+manage_bbr() (
+  local answer script
   require_root
   command -v curl >/dev/null 2>&1 || die "缺少 curl, 无法启动 BBR/内核管理脚本."
   brand "${PROJECT_NAME} · 系统工具" default
@@ -5108,9 +5394,13 @@ manage_bbr() {
   read_input "确认启动第三方系统脚本? [y/N]: " answer
   is_confirmed "$answer" || { yellow "已取消启动 · 系统未变更"; return 0; }
   info "启动第三方系统脚本"
-  bash <(curl -fsSL --retry 3 --connect-timeout 10 \
-    https://raw.githubusercontent.com/ylx2016/Linux-NetSpeed/master/tcp.sh)
-}
+  script="$(mktemp)" || return 1
+  trap 'rm -f -- "$script"' EXIT
+  curl -fsSL --retry 3 --connect-timeout 10 --max-time 90 \
+    https://raw.githubusercontent.com/ylx2016/Linux-NetSpeed/master/tcp.sh -o "$script" ||
+    die "第三方系统脚本下载失败."
+  bash "$script"
+)
 
 restart_services() {
   require_root
@@ -5120,7 +5410,8 @@ restart_services() {
   key_value "重启服务" "Nginx · Sing-box Core · Argo Tunnel"
   info "正在重启核心服务"
   systemctl daemon-reload
-  systemctl restart nginx "$CORE_SERVICE" "$ARGO_SERVICE"
+  reload_origin
+  systemctl restart "$CORE_SERVICE" "$ARGO_SERVICE"
   green "核心服务已重启"
 }
 
@@ -5153,20 +5444,24 @@ uninstall_project() {
   menu_hint "第三方 BBR / 内核配置"
   read_input "输入 REMOVE 确认卸载: " answer
   [[ "$answer" == "REMOVE" ]] || { yellow "已取消卸载 · 项目未变更"; return 0; }
-  if command -v nginx >/dev/null 2>&1 ||
-    dpkg-query -W -f='${Status}' nginx 2>/dev/null | grep -q 'install ok installed'; then
-    read_input "确认同时卸载 Nginx?可能被其他网站使用 [y/N]: " answer
-    is_confirmed "$answer" && remove_nginx=1
+  if [[ -e "${PEER_ENV_FILE%/config/*}/managed" || -e "$PEER_ENV_FILE" || -e /etc/nginx/conf.d/argo-xray.conf ]]; then
+    info "检测到另一项目, 保留共享的 Nginx, WARP 和通用工具."
+  else
+    if command -v nginx >/dev/null 2>&1 ||
+      dpkg-query -W -f='${Status}' nginx 2>/dev/null | grep -q 'install ok installed'; then
+      read_input "确认同时卸载 Nginx?可能被其他网站使用 [y/N]: " answer
+      is_confirmed "$answer" && remove_nginx=1
+    fi
+    if command -v warp-cli >/dev/null 2>&1 ||
+      dpkg-query -W -f='${Status}' cloudflare-warp 2>/dev/null | grep -q 'install ok installed' ||
+      [[ -e /etc/apt/sources.list.d/cloudflare-client.list ||
+        -e /usr/share/keyrings/cloudflare-warp-archive-keyring.gpg ]]; then
+      read_input "确认同时卸载 Cloudflare WARP 客户端, 注册与软件源? [y/N]: " answer
+      is_confirmed "$answer" && remove_warp=1
+    fi
+    read_input "确认同时卸载 curl 等通用工具?可能被其他程序使用 [y/N]: " answer
+    is_confirmed "$answer" && remove_tools=1
   fi
-  if command -v warp-cli >/dev/null 2>&1 ||
-    dpkg-query -W -f='${Status}' cloudflare-warp 2>/dev/null | grep -q 'install ok installed' ||
-    [[ -e /etc/apt/sources.list.d/cloudflare-client.list ||
-      -e /usr/share/keyrings/cloudflare-warp-archive-keyring.gpg ]]; then
-    read_input "确认同时卸载 Cloudflare WARP 客户端, 注册与软件源? [y/N]: " answer
-    is_confirmed "$answer" && remove_warp=1
-  fi
-  read_input "确认同时卸载 curl 等通用工具?可能被其他程序使用 [y/N]: " answer
-  is_confirmed "$answer" && remove_tools=1
 
   systemctl disable --now "${TRAFFIC_TIMER}.timer" "$TRAFFIC_SERVICE" "$CORE_SERVICE" "$ARGO_SERVICE" 2>/dev/null || true
   rm -f "/etc/systemd/system/${CORE_SERVICE}.service" "/etc/systemd/system/${ARGO_SERVICE}.service" \
@@ -5179,12 +5474,6 @@ uninstall_project() {
     [[ "$target" == "$LOCAL_SCRIPT" ]] && rm -f "$command_link"
   done
 
-  rm -f "$ENV_FILE" "$NODES_CONFIG" "$SING_BOX_CONFIG" "$LOCAL_SCRIPT" \
-    "$MANAGED_FILE" \
-    "$SUB_FILE" "$SUB_BASE64_FILE" "$SUB_CLASH_FILE" \
-    "$SUB_SING_BOX_FILE" "$SUB_AUTO_QR_FILE" \
-    "$BIN_DIR/sing-box" "$BIN_DIR/cloudflared"
-  rm -rf "$BACKUP_DIR"
   rm -rf "$resolved_work_dir"
 
   if ((remove_warp)); then
@@ -5201,7 +5490,7 @@ uninstall_project() {
     purge_installed_packages nginx nginx-common nginx-core nginx-full nginx-light >/dev/null 2>&1 ||
       yellow "Nginx 软件包卸载失败, 请手工检查."
   else
-    systemctl restart nginx 2>/dev/null || true
+    systemctl reload nginx 2>/dev/null || true
   fi
   if ((remove_tools)); then
     purge_installed_packages curl ca-certificates openssl tar unzip qrencode jq sqlite3 gnupg >/dev/null 2>&1 ||
@@ -5311,6 +5600,9 @@ menu() {
 }
 
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+  case "${1:-}" in
+    -[LNACTXIFVKBU]) option="${1,,}"; shift; set -- "$option" "$@" ;;
+  esac
   load_language
   case "${1:-}" in
     ""|-l|-n|-a|-c|-t|-x|-i|-f|-v|-k|-b|-u) ui_clear_screen ;;
@@ -5319,7 +5611,7 @@ if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
   case "${1:-}" in -l|-n|-a|-c|-t|-x|-f|-v|-k|-b|-u) SHOW_SCRIPT_RUNS=0 ;; esac
   case "${1:-}" in
     --traffic-collect) ;;
-    -i) if [[ "${2:-}" == --github-refreshed ]]; then record_script_run get; else record_script_run; fi ;;
+    -i) if [[ "${2:-}" == --online-refreshed ]]; then record_script_run get; else record_script_run; fi ;;
     ""|-l|-n|-a|-c|-t|-x|-f|-v|-k|-b) record_script_run ;;
     *) ;;
   esac
@@ -5332,9 +5624,9 @@ if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
     -t) traffic_statistics_menu ;;
     -x) doctor ;;
     -i)
-      if [[ "${2:-}" == "--github-refreshed" ]]; then
+      if [[ "${2:-}" == "--online-refreshed" ]]; then
         install_project local
-      elif [[ "${2:-}" == "-f" && -n "${3:-}" && -z "${4:-}" ]]; then
+      elif [[ "${2:-}" == -[fF] && -n "${3:-}" && -z "${4:-}" ]]; then
         install_project local "$3"
       elif [[ -n "${2:-}" ]]; then
         die "未知安装参数: ${2}"

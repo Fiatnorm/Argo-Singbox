@@ -6,9 +6,9 @@ source "$ROOT_DIR/argo-singbox.sh"
 TEST_DIR="$(mktemp -d)"
 trap 'rm -rf "$TEST_DIR"' EXIT
 ENV_FILE="$TEST_DIR/env" NODES_CONFIG="$TEST_DIR/nodes.conf"
-SING_BOX_CONFIG="$TEST_DIR/sing-box.json" SUB_FILE="$TEST_DIR/subscription.txt"
-config_transaction_files() { printf '%s|600\n' "$ENV_FILE" "$NODES_CONFIG" "$SING_BOX_CONFIG" "$SUB_FILE"; }
-runtime_config_files() { printf '%s|600\n' "$SING_BOX_CONFIG"; }
+SING_BOX_CONFIG="$TEST_DIR/sing-box.json" SUB_FILE="$TEST_DIR/subscription.txt" NGINX_CONFIG="$TEST_DIR/nginx.conf"
+config_transaction_files() { printf '%s|600\n' "$ENV_FILE" "$NODES_CONFIG" "$SING_BOX_CONFIG" "$SUB_FILE" "$NGINX_CONFIG"; }
+runtime_config_files() { printf '%s|600\n' "$SING_BOX_CONFIG" "$NGINX_CONFIG"; }
 load_env() { :; }
 report_runtime_config_failure() { :; }
 systemctl() { printf '%s\n' "$*" >>"$TEST_DIR/systemctl"; }
@@ -21,9 +21,13 @@ write_sing_box_config() {
   [[ "$FAIL_STAGE" != validation ]] || die "validation failure"
 }
 generate_nodes() { printf 'new subscription\n' >"$SUB_FILE"; [[ "$FAIL_STAGE" != generation ]]; }
-write_nginx_config() { :; }
+write_nginx_config() {
+  if [[ "$FAIL_STAGE" == nginx ]]; then printf 'new nginx\n' >"$NGINX_CONFIG"; fi
+}
+reload_origin() { systemctl reload nginx; }
+check_changed_listeners() { [[ "$FAIL_STAGE" != occupied ]]; }
 write_services() { :; }
-for FAIL_STAGE in validation generation restart; do
+for FAIL_STAGE in validation occupied generation restart; do
   : >"$TEST_DIR/systemctl"
   printf 'original env\n' >"$ENV_FILE"
   printf 'original nodes\n' >"$NODES_CONFIG"
@@ -55,4 +59,11 @@ begin_config_change
 apply_runtime_config >/dev/null
 [[ "$(cat "$ENV_FILE")" == 'new env' && -f "$SUB_FILE" && -z "${CONFIG_SNAPSHOT:-}" ]]
 [[ "$(grep -c '^restart ' "$TEST_DIR/systemctl")" == 1 ]]
+if grep -q '^restart .*nginx' "$TEST_DIR/systemctl"; then exit 1; fi
+: >"$TEST_DIR/systemctl"
+FAIL_STAGE=nginx
+begin_config_change
+apply_runtime_config >/dev/null
+grep -Fxq 'reload nginx' "$TEST_DIR/systemctl"
+if grep -q '^restart .*nginx' "$TEST_DIR/systemctl"; then exit 1; fi
 printf '%s\n' CONFIG_TRANSACTION_SMOKE_OK

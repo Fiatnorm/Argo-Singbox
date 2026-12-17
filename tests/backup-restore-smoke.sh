@@ -15,6 +15,7 @@ SUBSCRIPTION_DIR="$WORK_DIR/subscriptions"
 ENV_FILE="$CONFIG_DIR/env"
 NODES_CONFIG="$CONFIG_DIR/nodes.conf"
 SING_BOX_CONFIG="$CONFIG_DIR/sing-box.json"
+NGINX_CONFIG="$CONFIG_DIR/nginx.conf"
 SUB_FILE="$SUBSCRIPTION_DIR/subscription.txt"
 BACKUP_DIR="$WORK_DIR/backup"
 MANAGED_FILE="$WORK_DIR/managed"
@@ -37,6 +38,7 @@ generate_nodes() { cp "$NODES_CONFIG" "$SUB_FILE"; }
 write_nginx_config() { :; }
 write_services() { :; }
 systemctl() { :; }
+ss() { :; }
 report_runtime_config_failure() { :; }
 wait_for_services() { [[ "${RESTART_FAIL:-0}" != 1 ]]; }
 
