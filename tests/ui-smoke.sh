@@ -147,6 +147,12 @@ grep -Fq 'menu_item 0 "退出脚本"' "$SCRIPT"
 
 NO_COLOR=1 TERM=dumb bash -c '
   source "$1"
+  ip() {
+    case "$1" in
+      -4) printf "%s\n" "1.1.1.1 dev eth0 src 192.0.2.1" ;;
+      -6) printf "%s\n" "2606:4700:4700::1111 dev eth0 src 2001:db8::1" ;;
+    esac
+  }
   curl() {
     case "$*" in
       *-4*get.geojs.io/v1/ip/geo.json*) printf "{\"ip\":\"107.173.211.29\",\"country_code\":\"US\",\"asn\":36352,\"organization_name\":\"HostPapa\"}" ;;

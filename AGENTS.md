@@ -9,7 +9,7 @@
 ## 行为约定
 
 - 服务端仅生成 VLESS、VMess、Trojan WS。`nodes.conf` 统一使用五字段 `标签|协议|路径|端口|节点出站`，变更前校验现有文件。端口按十进制判重，与其他节点、回源、Clash API 或已启用的 WARP SOCKS5 端口不得冲突。转义节点标签并保留 `PROXY`、`AUTO`、`DIRECT` 组名。
-- 出站优先级为 WARP 域名/geosite 规则 → 节点 HTTP/SOCKS5 → 直连。节点接受直连、`direct:ipv4`、`direct:ipv6` 和可认证的 HTTP/SOCKS5 URL。HTTP 回落拒绝 UDP，并在结构化订阅标记 TCP 限制。直连默认 IPv4 优先，仅有 IPv6 时使用 IPv6。WARP 地址族仅控制命中域名的解析，默认 IPv4，与直连和优选入口独立。WARP SOCKS5 默认 `40000`，同机部署共享官方监听。
+- 出站优先级为 WARP 域名/geosite 规则 → 节点 HTTP/SOCKS5 → 直连。节点接受直连、`direct:ipv4`、`direct:ipv6` 和可认证的 HTTP/SOCKS5 URL。HTTP 回落拒绝 UDP，并在结构化订阅标记 TCP 限制。直连默认 IPv4 优先，仅有 IPv6 时使用 IPv6。WARP 地址族仅控制命中域名的解析，默认 IPv4，与直连和优选入口独立。WARP SOCKS5 默认 `40000`。同机共用 warp-svc，核对监听进程及 IPv4 回环地址。节点独立空规则覆盖全局规则。
 - 保留原始、Base64、Clash/Mihomo、Sing-box 和自适应订阅。优选入口省略端口时用 `443`。Chrome（默认）和 Firefox 指纹同步到 URI 与结构化订阅。Sing-box 使用 `domain_resolver`，客户端订阅含 TUN、DNS、路由、代理组和直接拨号的内置 NTP。
 - WS 默认启用 h2mux 与 padding。关闭 h2mux 时同步关闭 TCP Brutal。TCP Brutal 仅在模块可用且已启用时生效，服务端与两类结构化订阅同步开关和带宽。
 - TCP Brutal 安装预检 Linux 4.9 下限、WSL/容器、当前模块目录、`CONFIG_MODULES`、APT、DKMS 和 `linux-headers-$(uname -r)`。精确头文件不可用时中止当前安装。Debian 可说明磁盘、服务、重启和 SSH 影响，分别确认安装发行版内核及立即重启，默认均拒绝。启动新内核后重新安装。官方 DKMS 安装器和模块包分别固定版本与 SHA256，以本地包安装，加载模块成功后再生成配置。
@@ -21,7 +21,7 @@
 
 - 保持 `set -Eeuo pipefail`、LF、变量引用及 `mktemp`。配置文件权限为 `600`，`config/` 和 `data/` 为 `700`，`subscriptions/` 为 `755`。本地和导入配置均走字段白名单，禁止 source 外部配置。严格校验凭据、域名、端口、节点及归档。配置事务先验证生成结果，失败时恢复配置与面板资源。
 - 下载保留超时、重试、反代和适用的 SHA256 校验。校验官方 Sing-box 版本及 `with_clash_api`。表达式须兼容 jq 1.7，对象值中的数组加法加括号。APT 安装 WARP 使用 `--no-install-recommends`。
-- Tunnel 就绪检查确认本次启动的注册日志。遇到其他 hostname 时提示核对映射，禁止自动改写域名。
+- 配置事务按变更分别重启核心或隧道，Nginx 配置变化时 reload。Tunnel 就绪检查确认本次启动的注册日志。遇到其他 hostname 时提示核对映射，禁止自动改写域名。
 - 公开下载和在线安装走 GitHub `main`，R2Gate 仅供测试分发。测试版和正式版共用 `YYYY.MM.DD.NN`，每日从 `.01` 递增。改脚本时同步 `VERSION`、README、终端设计稿和校验文件。正式发布经 GitHub `main`，无需 Release 或标签，仓库 About 的 Website 字段留空。提交、推送、建仓和发布需明确授权。GitLab 镜像由 [mirror.yml](.github/workflows/mirror.yml) 维护。
 
 ## 验证

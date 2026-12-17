@@ -8,14 +8,17 @@ trap 'rm -rf "$TEST_DIR"' EXIT
 ENV_FILE="$TEST_DIR/env" NODES_CONFIG="$TEST_DIR/nodes.conf"
 SING_BOX_CONFIG="$TEST_DIR/sing-box.json" SUB_FILE="$TEST_DIR/subscription.txt" NGINX_CONFIG="$TEST_DIR/nginx.conf"
 config_transaction_files() { printf '%s|600\n' "$ENV_FILE" "$NODES_CONFIG" "$SING_BOX_CONFIG" "$SUB_FILE" "$NGINX_CONFIG"; }
-runtime_config_files() { printf '%s|600\n' "$SING_BOX_CONFIG" "$NGINX_CONFIG"; }
+ARGO_UNIT="$TEST_DIR/$ARGO_SERVICE.service"
+runtime_config_files() { printf '%s|600\n' "$SING_BOX_CONFIG" "$NGINX_CONFIG" "$ARGO_UNIT"; }
 load_env() { :; }
 report_runtime_config_failure() { :; }
 systemctl() { printf '%s\n' "$*" >>"$TEST_DIR/systemctl"; }
-wait_for_services() { [[ "$FAIL_STAGE" != restart ]]; }
+wait_for_services() {
+  [[ "$FAIL_STAGE" != restart ]] || [[ "$(grep -c '^restart ' "$TEST_DIR/systemctl")" == 2 ]]
+}
 save_env() { printf 'new env\n' >"$ENV_FILE"; }
 write_sing_box_config() {
-  if [[ "$FAIL_STAGE" != subscription_only ]]; then
+  if [[ "$FAIL_STAGE" != subscription_only && "$FAIL_STAGE" != tunnel ]]; then
     printf 'new config\n' >"$SING_BOX_CONFIG"
   fi
   [[ "$FAIL_STAGE" != validation ]] || die "validation failure"
@@ -26,7 +29,9 @@ write_nginx_config() {
 }
 reload_origin() { systemctl reload nginx; }
 check_changed_listeners() { [[ "$FAIL_STAGE" != occupied ]]; }
-write_services() { :; }
+write_services() {
+  if [[ "$FAIL_STAGE" == tunnel ]]; then printf 'new token\n' >"$ARGO_UNIT"; fi
+}
 for FAIL_STAGE in validation occupied generation restart; do
   : >"$TEST_DIR/systemctl"
   printf 'original env\n' >"$ENV_FILE"
@@ -56,14 +61,23 @@ apply_runtime_config >/dev/null
 
 FAIL_STAGE=success
 begin_config_change
-apply_runtime_config >/dev/null
+{
+  read_input '最终输入: ' reply <<< yes
+  apply_runtime_config
+} >"$TEST_DIR/spacing-output"
+awk '/最终输入/ {prompt = NR} /应用配置/ {matched = NR == prompt + 2 && previous == ""} {previous = $0} END {exit !matched}' \
+  "$TEST_DIR/spacing-output"
 [[ "$(cat "$ENV_FILE")" == 'new env' && -f "$SUB_FILE" && -z "${CONFIG_SNAPSHOT:-}" ]]
-[[ "$(grep -c '^restart ' "$TEST_DIR/systemctl")" == 1 ]]
+[[ "$(cat "$TEST_DIR/systemctl")" == "restart $CORE_SERVICE" ]]
 if grep -q '^restart .*nginx' "$TEST_DIR/systemctl"; then exit 1; fi
 : >"$TEST_DIR/systemctl"
 FAIL_STAGE=nginx
 begin_config_change
 apply_runtime_config >/dev/null
-grep -Fxq 'reload nginx' "$TEST_DIR/systemctl"
-if grep -q '^restart .*nginx' "$TEST_DIR/systemctl"; then exit 1; fi
+[[ "$(cat "$TEST_DIR/systemctl")" == 'reload nginx' ]]
+: >"$TEST_DIR/systemctl"
+FAIL_STAGE=tunnel
+begin_config_change
+apply_runtime_config >/dev/null
+[[ "$(cat "$TEST_DIR/systemctl")" == "$(printf 'daemon-reload\nrestart %s' "$ARGO_SERVICE")" ]]
 printf '%s\n' CONFIG_TRANSACTION_SMOKE_OK

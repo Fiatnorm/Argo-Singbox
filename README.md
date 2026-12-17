@@ -1,4 +1,4 @@
-# Argo-Singbox · AGS v2026.12.17.05
+# Argo-Singbox · AGS v2026.12.17.09
 
 Argo-Singbox 用于在 Debian 或 Ubuntu 上部署和管理 Cloudflare Tunnel 节点。脚本安装官方 Sing-box 和 cloudflared，通过 Nginx 回源，从 `ags` 菜单管理节点、订阅和服务。
 
@@ -55,9 +55,13 @@ ags -f /path/to/argo-singbox.env
 - **导入客户端**：从 `ags -n` 复制与客户端匹配的订阅链接，粘贴到客户端的订阅导入页面。也可打开订阅面板，在 Status 页检查链接和格式。Sing-box 订阅包含 TUN、DNS 和路由，启用 TUN 需要客户端平台支持和相应权限。
 - **传输设置**：默认启用带 padding 的 h2mux。可在配置中心调整多路复用和客户端指纹。TCP Brutal 依赖 h2mux 和当前内核的 `brutal` 模块。
 
+优选入口或客户端指纹修改只更新订阅。核心配置变化会重启 Sing-box，原核心连接会断开。Cloudflare Tunnel 仅在隧道服务配置变化时重启。
+
 ## 直连与 WARP
 
-直连默认优先使用可用的 IPv4，仅有 IPv6 时使用 IPv6。在「配置中心 → WARP 分流」可设置全局或单节点的域名和 geosite 规则。匹配的流量经 WARP 出站，其余流量沿用节点代理或直连设置。单节点可将域名规则设为 `all`，让该节点的全部流量走 WARP。
+直连默认优先使用 IPv4，仅有 IPv6 路由时使用 IPv6。在「配置中心 → WARP 分流」按域名或 geosite 配置 WARP。命中规则时走 WARP，其余流量使用节点指定出站，未指定时使用全局直连。
+
+启用 WARP 时可选 warp-IPv4（默认）或 warp-IPv6。节点默认继承全局规则，也可单独设置域名、geosite 和出口。域名输入 `All` 匹配全部目标，输入 `None` 取消全匹配。独立规则为空时该节点不走 WARP，选择「恢复全局设置」可重新继承。
 
 ## 流量统计与备份
 

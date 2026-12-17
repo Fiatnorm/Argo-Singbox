@@ -247,10 +247,13 @@ fi
 cmp "$ROOT_DIR/assets/singbox-icon.svg" "$ICON_FILE"
 [[ "$(stat -c %a "$PANEL_FILE")" == 644 ]]
 [[ "$(stat -c %a "$ICON_FILE")" == 644 ]]
-begin_config_change
-cmp "$PANEL_FILE" "$CONFIG_SNAPSHOT/index.html"
-cmp "$ICON_FILE" "$CONFIG_SNAPSHOT/favicon.svg"
-rm -rf "$CONFIG_SNAPSHOT"
+(
+  runtime_config_files() { printf '%s|600\n' "$SING_BOX_CONFIG" "$NGINX_CONFIG"; }
+  begin_config_change
+  cmp "$PANEL_FILE" "$CONFIG_SNAPSHOT/index.html"
+  cmp "$ICON_FILE" "$CONFIG_SNAPSHOT/favicon.svg"
+  cleanup_config_snapshot
+)
 if [[ -n "${SUBSCRIPTION_PREVIEW_FILE:-}" ]]; then
   install -m 644 "$PANEL_FILE" "$SUBSCRIPTION_PREVIEW_FILE"
   preview_dir="$(dirname "$SUBSCRIPTION_PREVIEW_FILE")"

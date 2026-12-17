@@ -68,7 +68,7 @@ if (RESTART_FAIL=1; backup_restore_menu) <<<"$(printf '2\n%s' "$archive")" >"$TE
   printf 'archive restore with failed service restart unexpectedly succeeded\n' >&2
   exit 1
 fi
-grep -Fq '已恢复修改前配置' "$TEST_DIR/restart.log"
+grep -Fq '已恢复原配置, 服务未能恢复运行.' "$TEST_DIR/restart.log"
 for file in "$NODES_CONFIG" "$SING_BOX_CONFIG" "$SUB_FILE"; do cmp "$TEST_DIR/original" "$file"; done
 
 (unset ORIGIN_PORT STATS_API_PORT WARP_ENABLED WARP_PROXY_PORT; backup_restore_menu) \

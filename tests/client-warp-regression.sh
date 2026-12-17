@@ -113,6 +113,159 @@ fi
 set_node_warp_rule 'US "Premium" (02)' ''
 if (normalize_node_warp_rule ipv4 'all,example.com' '' >/dev/null 2>&1); then exit 1; fi
 
+begin_config_change() { :; }
+apply_runtime_config() { :; }
+# Disabled global and node menus reject changes before prompting.
+for menu_option in {2..6}; do
+  if (WARP_ENABLED=0; configure_warp <<<"$menu_option") >"$TEST_DIR/warp-disabled" 2>&1; then exit 1; fi
+  grep -Fq '请先启用 WARP 分流.' "$TEST_DIR/warp-disabled"
+done
+
+# A retained WARP listener is reusable, but mixed or foreign ownership is a conflict.
+systemctl() {
+  case "$*" in
+    'is-active --quiet warp-svc') return 0 ;;
+    'show warp-svc -p MainPID --value') printf '42\n' ;;
+    *) return 1 ;;
+  esac
+}
+ss() { if [[ "$*" == '-lntpH sport = :40001' ]]; then printf '%s' "$test_listeners"; fi; }
+test_listeners=""
+WARP_PROXY_PORT=40001 check_warp_proxy_port
+if WARP_PROXY_PORT=40001 warp_proxy_listening; then exit 1; fi
+test_listeners='LISTEN 0 128 127.0.0.1:40001 0.0.0.0:* users:(("warp-svc",pid=42,fd=9))'
+WARP_PROXY_PORT=40001 check_warp_proxy_port
+WARP_PROXY_PORT=40001 warp_proxy_listening
+loopback_listeners="$test_listeners"
+test_listeners="${test_listeners/127.0.0.1/0.0.0.0}"
+if WARP_PROXY_PORT=40001 warp_proxy_listening; then exit 1; fi
+test_listeners="$loopback_listeners"
+mkdir "$TEST_DIR/warp-disabled-snapshot"
+printf "WARP_ENABLED='0'\nWARP_PROXY_PORT='40001'\n" >"$TEST_DIR/warp-disabled-snapshot/${ENV_FILE##*/}"
+WARP_PROXY_PORT=40001 check_changed_listeners "$TEST_DIR/warp-disabled-snapshot"
+test_listeners+=$'\nLISTEN 0 128 [::]:40001 [::]:* users:(("other",pid=420,fd=9))'
+if WARP_PROXY_PORT=40001 warp_proxy_listening; then exit 1; fi
+if WARP_PROXY_PORT=40001 check_warp_proxy_port >"$TEST_DIR/warp-port" 2>&1; then exit 1; fi
+grep -Fq '配置所需的本地端口已被占用: 40001' "$TEST_DIR/warp-port"
+unset -f systemctl ss
+
+# New node policies start empty, even when both types of global rule are configured.
+WARP_IP_FAMILY=ipv6 WARP_GEOSITES=google
+detect_public_ips() { PUBLIC_IPV4=203.0.113.1 PUBLIC_IPV6=""; }
+configure_node_warp >"$TEST_DIR/warp-menu" <<'EOF'
+Third
+
+
+
+EOF
+grep -Eq '^Third.*全局$' "$TEST_DIR/warp-menu"
+awk '
+  /^▸ 选择节点/ {selection = previous == ""}
+  /^◆ .*Third WARP 配置 +Enter · 默认 \| 0 · 退出$/ {title = selection && previous == ""}
+  /^▸ 设置独立规则/ {configuration = title}
+  {previous = $0}
+  END {exit !configuration}
+' "$TEST_DIR/warp-menu"
+if grep -Eq '请选择:|^ *1 +设置独立规则' "$TEST_DIR/warp-menu"; then exit 1; fi
+grep -Fq 'All 匹配全部目标网站，None 取消.' "$TEST_DIR/warp-menu"
+grep -Fq 'WARP 出口 [warp-IPv4 / warp-IPv6; 默认 warp-IPv4]:' "$TEST_DIR/warp-menu"
+[[ "$(node_warp_rule 'Third')" == ipv4:: ]]
+[[ "$WARP_DOMAINS" == example.com && "$WARP_GEOSITES" == google && "$WARP_IP_FAMILY" == ipv6 ]]
+WARP_IP_FAMILY=ipv4 WARP_GEOSITES=""
+configure_node_warp >"$TEST_DIR/warp-domains" <<'EOF'
+Third
+1
+1
+extra.test
+EOF
+grep -Eq '^◆ .*Third WARP 域名 +Enter · 默认 \| 0 · 退出$' "$TEST_DIR/warp-domains"
+grep -Eq '^节点标签 +Third$' "$TEST_DIR/warp-domains"
+grep -Eq '^WARP 状态 +独立$' "$TEST_DIR/warp-domains"
+configure_node_warp >"$TEST_DIR/warp-geosite" <<'EOF'
+Third
+2
+1
+openai
+EOF
+grep -Eq '^◆ .*Third WARP geosite +Enter · 默认 \| 0 · 退出$' "$TEST_DIR/warp-geosite"
+configure_node_warp >"$TEST_DIR/warp-egress" <<'EOF'
+Third
+3
+2
+EOF
+grep -Eq '^◆ .*Third WARP 出口 +Enter · 默认 \| 0 · 退出$' "$TEST_DIR/warp-egress"
+[[ "$(node_warp_rule 'Third')" == ipv6:extra.test:openai ]]
+configure_node_warp >/dev/null <<'EOF'
+Third
+2
+2
+openai
+EOF
+[[ "$(node_warp_rule 'Third')" == ipv6:extra.test: ]]
+configure_node_warp >"$TEST_DIR/warp-menu" <<'EOF'
+Third
+1
+1
+aLl
+EOF
+grep -Eq '^Third.*独立$' "$TEST_DIR/warp-menu"
+[[ "$(node_warp_rule 'Third')" == ipv6:all: && "$WARP_DOMAINS" == example.com ]]
+configure_node_warp >/dev/null <<'EOF'
+Third
+1
+1
+ NoNe
+EOF
+[[ "$(node_warp_rule 'Third')" == ipv6:: ]]
+configure_node_warp >/dev/null <<'EOF'
+Third
+4
+EOF
+[[ -z "$(node_warp_rule 'Third')" ]]
+configure_node_warp >/dev/null <<'EOF'
+Third
+All
+
+
+EOF
+[[ "$(node_warp_rule 'Third')" == ipv4:all: ]]
+configure_node_warp >/dev/null <<'EOF'
+Third
+1
+2
+None
+EOF
+[[ "$(node_warp_rule 'Third')" == ipv4:: ]]
+configure_node_warp >/dev/null <<'EOF'
+Third
+4
+EOF
+[[ -z "$(node_warp_rule 'Third')" ]]
+brand 'WARP geosite' default 'Long-node-label-1234567890' >"$TEST_DIR/long-title"
+grep -Eq '^◆ .*Long-node-label-1234567890 WARP geosite +Enter · 默认 \| 0 · 退出$' "$TEST_DIR/long-title"
+(
+  WARP_ENABLED=0 WARP_IP_FAMILY=ipv6
+  apply_runtime_config() { printf 'APPLIED:%s:%s:%s\n' "$WARP_ENABLED" "$WARP_IP_FAMILY" "$2"; }
+  configure_warp >"$TEST_DIR/warp-enable" <<'EOF'
+1
+
+
+
+
+EOF
+  grep -Fq 'APPLIED:1:ipv4:prompt' "$TEST_DIR/warp-enable"
+  WARP_ENABLED=0
+  configure_warp >"$TEST_DIR/warp-enable" <<'EOF'
+1
+
+
+
+warp-IPv6
+EOF
+  grep -Fq 'APPLIED:1:ipv6:prompt' "$TEST_DIR/warp-enable"
+)
+
+WARP_IP_FAMILY=ipv6
 # Save/load round trip is literal, and shell expressions are never executed.
 save_env
 CLIENT_FINGERPRINT=chrome WARP_IP_FAMILY=ipv4
@@ -166,6 +319,8 @@ warp_status_calls=0
 install_cloudflare_warp() { [[ "$1" == auto ]]; }
 systemctl() { [[ "$*" == 'enable --now warp-svc' ]]; }
 sleep() { :; }
+ss() { :; }
+warp_proxy_listening() { ((warp_status_calls >= 3)); }
 warp-cli() {
   case "$*" in
     '--accept-tos status') ((++warp_status_calls >= 3)) ;;
@@ -176,6 +331,7 @@ warp-cli() {
 }
 configure_warp_proxy auto
 [[ "$warp_status_calls" == 3 ]]
+warp_status_calls=0
 warp-cli() { [[ "$*" == '--accept-tos status' ]] || touch "$TEST_DIR/warp-configured-too-early"; return 1; }
 if (configure_warp_proxy auto) >"$TEST_DIR/warp-not-ready" 2>&1; then exit 1; fi
 grep -Fq 'warp-svc 尚未就绪' "$TEST_DIR/warp-not-ready"

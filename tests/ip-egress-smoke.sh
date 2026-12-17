@@ -5,17 +5,28 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "${ROOT_DIR}/argo-singbox.sh"
 TEST_DIR="$(mktemp -d)"
 trap 'rm -rf "$TEST_DIR"' EXIT
-ip() { printf '%s\n' 'default dev eth0 src 192.0.2.1'; }
+ip() {
+  case "$1" in
+    -4) [[ "${TEST_V4_ROUTE:-1}" == 1 ]] && printf '1.1.1.1 dev eth0 src 192.0.2.1\n' ;;
+    -6)
+      case "${TEST_V6_ROUTE:-global}" in
+        global) printf '2606:4700:4700::1111 dev eth0 src 2001:db8::1\n' ;;
+        link_local) printf '2606:4700:4700::1111 dev eth0 src fe80::1\n' ;;
+        *) return 2 ;;
+      esac
+      ;;
+  esac
+}
 curl() {
   printf '%s\n' "$*" >>"$TEST_DIR/curl.log"
   [[ "$*" == *"https://get.geojs.io/v1/ip/geo.json"* && "$*" == *"--noproxy *"* ]] || return 1
   [[ "$*" == *"--connect-timeout 2 --max-time 3"* && "$*" != *--retry* ]]
   touch "$TEST_DIR/ready${1:1:1}"
   for attempt in {1..40}; do
-    [[ -f "$TEST_DIR/ready4" && -f "$TEST_DIR/ready6" ]] && break
+    [[ "${TEST_V4_ROUTE:-1}" == 0 || "${TEST_V6_ROUTE:-global}" != global || ( -f "$TEST_DIR/ready4" && -f "$TEST_DIR/ready6" ) ]] && break
     sleep 0.05
   done
-  [[ -f "$TEST_DIR/ready4" && -f "$TEST_DIR/ready6" ]] || return 1
+  [[ "${TEST_V4_ROUTE:-1}" == 0 || "${TEST_V6_ROUTE:-global}" != global || ( -f "$TEST_DIR/ready4" && -f "$TEST_DIR/ready6" ) ]] || return 1
   if [[ "$1" == -4fsS ]]; then
     [[ "${TEST_V4:-1}" == 1 ]] || return 1
     printf '{"ip":"107.173.211.29","country_code":"US","asn":36352,"organization_name":"HostPapa"}'
@@ -36,6 +47,8 @@ select_node_egress '' <<<'' >/dev/null
 [[ "$NODE_EGRESS" == direct:ipv4 ]]
 select_node_egress '' <<<IPv6 >"$TEST_DIR/egress-prompt"
 grep -Fq '直连出口 [IPv4 / IPv6; 默认 IPv4]' "$TEST_DIR/egress-prompt"
+grep -Eq '^  • IPv4 出口 +107\.173\.211\.29$' "$TEST_DIR/egress-prompt"
+grep -Eq '^  • IPv6 出口 +2001:db8::29$' "$TEST_DIR/egress-prompt"
 select_node_egress direct:ipv6 <<<'' >"$TEST_DIR/egress-prompt"
 grep -Fq '直连出口 [IPv4 / IPv6; 默认 IPv6]' "$TEST_DIR/egress-prompt"
 select_node_egress '' <<<6 >/dev/null
@@ -79,6 +92,7 @@ EOF
 TEST_V4=0 PUBLIC_IPS_DETECTED=0
 detect_public_ips
 [[ -z "$PUBLIC_IPV4" && "$PUBLIC_IPV6" == 2001:db8::29 ]]
+[[ "$(public_ip_missing 4)" == 'GeoJS 查询失败 · 未确认出口' ]]
 [[ "$(direct_strategy)" == ipv6_only ]]
 select_node_egress '' </dev/null >/dev/null
 [[ "$NODE_EGRESS" == direct:ipv6 ]]
@@ -89,6 +103,23 @@ if (select_node_egress '' >/dev/null 2>&1); then exit 1; fi
 TEST_V4=1 PUBLIC_IPS_DETECTED=0
 detect_public_ips
 [[ "$(direct_strategy)" == ipv4_only ]]
+[[ "$(public_ip_missing 6)" == 'GeoJS 查询失败 · 未确认出口' ]]
+for TEST_V6_ROUTE in absent link_local; do
+  PUBLIC_IPS_DETECTED=0
+  : >"$TEST_DIR/curl.log"
+  detect_public_ips
+  [[ "$PUBLIC_IPV4" == 107.173.211.29 && -z "$PUBLIC_IPV6" ]]
+  [[ "$(public_ip_missing 6)" == '未检测到可用路由' ]]
+  [[ "$(wc -l <"$TEST_DIR/curl.log")" -eq 1 ]]
+  grep -Fq -- '--interface 192.0.2.1' "$TEST_DIR/curl.log"
+done
+TEST_V4_ROUTE=0 TEST_V6_ROUTE=global TEST_V6=1 PUBLIC_IPS_DETECTED=0
+: >"$TEST_DIR/curl.log"
+detect_public_ips
+[[ -z "$PUBLIC_IPV4" && "$PUBLIC_IPV6" == 2001:db8::29 ]]
+[[ "$(public_ip_missing 4)" == '未检测到可用路由' ]]
+[[ "$(wc -l <"$TEST_DIR/curl.log")" -eq 1 ]]
+grep -Fq -- '--interface 2001:db8::1' "$TEST_DIR/curl.log"
 # Invalid API data must never become an advertised public IP.
 geojs_query() { printf '{"ip":"bad","country_code":"US"}'; }
 PUBLIC_IPS_DETECTED=0

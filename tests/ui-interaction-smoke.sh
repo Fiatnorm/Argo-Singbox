@@ -16,7 +16,7 @@ warp_status() { printf '未启用 · 可选功能'; }
 detect_tcp_brutal() { IS_BRUTAL=true; }
 BRUTAL_UP_MBPS=1000 BRUTAL_DOWN_MBPS=1000 WARP_ENABLED=0 WARP_PROXY_PORT=40000 WARP_DOMAINS="" WARP_GEOSITES=""
 control_panel() { :; }; runtime_overview() { :; }
-for function in menu manage_config manage_services configure_warp configure_warp_domains configure_warp_geosites configure_transport_optimization backup_restore_menu install_menu; do
+for function in menu manage_config manage_services configure_warp configure_transport_optimization backup_restore_menu install_menu; do
   for input in '' 0; do
     output="$("$function" <<<"$input"; printf 'SHOULD_NOT_CONTINUE')"
     [[ "$output" != *SHOULD_NOT_CONTINUE* ]]
@@ -59,7 +59,8 @@ y')"
 output="$(configure_transport_optimization <<<'6
 ')"
 [[ "$output" != *ACTION_TRANSPORT* ]]
-configure_warp_domains() { printf ACTION_domains; }; configure_warp_geosites() { printf ACTION_geosites; }
+configure_warp_rules() { printf "ACTION_%s" "$1"; }
+WARP_ENABLED=1
 output="$(configure_warp <<<3)"; [[ "$output" == *ACTION_domains* ]]
 output="$(configure_warp <<<4)"; [[ "$output" == *ACTION_geosites* ]]
 output="$(configure_warp <<<'2
