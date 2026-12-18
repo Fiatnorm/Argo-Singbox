@@ -6,7 +6,7 @@ async (page) => {
   const results = [];
   const foreignRequests=[];page.on('request',r=>{if(r.url().includes('www.w3.org'))foreignRequests.push(r.url())});
   for (const language of ['zh', 'en']) {
-    for (const [width, height] of [[1366, 768], [1280, 720], [1920, 1080], [820, 900], [800, 733], [800, 700], [800, 699], [800, 650], [800, 649], [1366, 680], [700, 700], [699, 700], [620, 700], [390, 844], [390, 715], [360, 640], [320, 568], [375, 420]]) {
+    for (const [width, height] of [[1366, 768], [1280, 720], [1920, 1080], [820, 900], [800, 733], [800, 700], [800, 699], [800, 650], [800, 649], [1101, 649], [1366, 649], [1366, 650], [1366, 680], [700, 700], [699, 700], [620, 700], [390, 844], [390, 715], [360, 640], [320, 568], [375, 420]]) {
       for(const theme of ['light','dark']){
       await page.setViewportSize({ width, height });
       await page.goto(root + `index.${language}.html`);
@@ -38,19 +38,28 @@ async (page) => {
           const rect = selector => document.querySelector(selector).getBoundingClientRect();
           const title = rect('.page-header h1');
           const desktopHeader = getComputedStyle(document.querySelector('.head'));
-          const actions = Array.from(document.querySelectorAll('.row:not(.head) .download'), link => {
-            const {width, height} = link.getBoundingClientRect();
-            return [width, height];
+          const rows = Array.from(document.querySelectorAll('.row:not(.head)'));
+          const actionsFit = rows.length === 5 && rows.every(row => {
+            const actions = [...row.querySelectorAll('.download')];
+            const boxes = actions.map(action => action.getBoundingClientRect());
+            return actions.length === 3 && boxes.every((box, index) => {
+              const previous = boxes[index - 1];
+              const label = actions[index].querySelector('.download-label');
+              return box.width === 44 && box.height === 44 &&
+                box.right <= row.getBoundingClientRect().right &&
+                (!previous || previous.right <= box.left) &&
+                getComputedStyle(label).display === 'none';
+            });
           });
           window.scrollTo(0, document.documentElement.scrollHeight);
           const last = rect('.row:last-child');
           const rail = rect('.rail');
           window.scrollTo(0, 0);
           return {titleTop: title.top, titleBottom: title.bottom, chipTop: rect('.page-header .chip').top,
-            headerHidden: desktopHeader.display === 'none', actions, lastBottom: last.bottom, railTop: rail.top};
+            headerHidden: desktopHeader.display === 'none', actionsFit, lastBottom: last.bottom, railTop: rail.top};
         });
         if (layout.titleTop > 90 || layout.titleBottom > layout.chipTop || !layout.headerHidden ||
-            layout.actions.length !== 15 || layout.actions.some(([w, h]) => w < 44 || h < 44) ||
+            !layout.actionsFit ||
             layout.lastBottom > layout.railTop) throw Error(JSON.stringify(layout));
       }
       const typography=await page.evaluate(()=>({head:getComputedStyle(document.querySelector('.head')).fontSize,file:getComputedStyle(document.querySelector('.file')).fontSize,nav:getComputedStyle(document.querySelector('.nav-item')).fontSize,columns:document.querySelector('.head').children.length,labels:Array.from(document.querySelectorAll('.head [data-i18n]'),e=>e.textContent),icons:Array.from(document.querySelectorAll('.file svg'),e=>e.getBoundingClientRect().left),sizes:Array.from(document.querySelectorAll('[data-bytes]'),e=>[Number(e.dataset.bytes),e.textContent])}));
