@@ -6,7 +6,7 @@ async (page) => {
   const results = [];
   const foreignRequests=[];page.on('request',r=>{if(r.url().includes('www.w3.org'))foreignRequests.push(r.url())});
   for (const language of ['zh', 'en']) {
-    for (const [width, height] of [[1366, 768], [1280, 720], [1920, 1080], [820, 900], [390, 844], [360, 640], [320, 568], [375, 420]]) {
+    for (const [width, height] of [[1366, 768], [1280, 720], [1920, 1080], [820, 900], [800, 733], [800, 700], [800, 699], [800, 650], [800, 649], [1366, 680], [700, 700], [699, 700], [620, 700], [390, 844], [390, 715], [360, 640], [320, 568], [375, 420]]) {
       for(const theme of ['light','dark']){
       await page.setViewportSize({ width, height });
       await page.goto(root + `index.${language}.html`);
@@ -20,9 +20,18 @@ async (page) => {
           lang: document.documentElement.lang,
           autoDate: document.querySelectorAll('.date')[1].textContent.trim() };
       });
-      const mobile = width <= 600;
+      const mobile = width < 700 || height < 650;
       if ((!mobile && (bounds.bottom > height || bounds.pageHeight > height)) || bounds.right > width || bounds.pageWidth > width || bounds.rows !== 5 || bounds.lang !== language || bounds.autoDate === '—') {
         throw Error(JSON.stringify({ language, width, height, bounds }));
+      }
+      if (mobile && height >= 568 && bounds.pageHeight > height) throw Error(JSON.stringify({ width, height, bounds }));
+      if (!mobile) {
+        const tableFits = await page.locator('.row:not(.head)').evaluateAll(rows => rows.every(row => {
+          const name = row.querySelector('.file');
+          const format = row.querySelector('.format');
+          return name.getBoundingClientRect().right <= format.getBoundingClientRect().left;
+        }));
+        if (!tableFits) throw Error("Filename overlaps format");
       }
       if (mobile) {
         const layout = await page.evaluate(() => {
@@ -45,19 +54,19 @@ async (page) => {
             layout.lastBottom > layout.railTop) throw Error(JSON.stringify(layout));
       }
       const typography=await page.evaluate(()=>({head:getComputedStyle(document.querySelector('.head')).fontSize,file:getComputedStyle(document.querySelector('.file')).fontSize,nav:getComputedStyle(document.querySelector('.nav-item')).fontSize,columns:document.querySelector('.head').children.length,labels:Array.from(document.querySelectorAll('.head [data-i18n]'),e=>e.textContent),icons:Array.from(document.querySelectorAll('.file svg'),e=>e.getBoundingClientRect().left),sizes:Array.from(document.querySelectorAll('[data-bytes]'),e=>[Number(e.dataset.bytes),e.textContent])}));
-      if(typography.head!=='14px'||typography.file!=='16px'||typography.nav!=='12px'||typography.columns!==7)throw Error(JSON.stringify(typography));
+      if(typography.head!=='14px'||typography.file!==(mobile&&height<=680?'15px':'16px')||typography.nav!=='12px'||typography.columns!==7)throw Error(JSON.stringify(typography));
       if(typography.labels.join(',')!=='File,Format,Modified,Size,Copy,Open,Download')throw Error('inconsistent headers');
-      if(width>600&&Math.max(...typography.icons)-Math.min(...typography.icons)>1)throw Error('file icons not aligned');
+      if(!mobile&&Math.max(...typography.icons)-Math.min(...typography.icons)>1)throw Error('file icons not aligned');
       for(const [bytes,label] of typography.sizes)if(bytes>=1000?!label.endsWith('KB'):!label.endsWith('B'))throw Error('incorrect size unit');
       if(await page.locator('.page-header .chip').textContent()!=='VLESS · VMess · Trojan'||await page.locator('.hero .button').textContent()!=='Open adaptive subscription ↗'||await page.locator('[data-adaptive="adaptive"]').textContent()!=='Adaptive')throw Error('mixed labels not updated');
       if(await page.locator('.topbar .chip').count())throw Error('duplicate protocol chip');
       const contentWidth=await page.locator('main').evaluate(e=>e.getBoundingClientRect().width);
       if(contentWidth>1120.5)throw Error('content exceeds R2Gate view width');
-      if(width>1100){
+      if(!mobile&&width>1100){
         const alignment=await page.evaluate(()=>{const row=document.querySelector('.row:not(.head)');const head=Array.from(document.querySelector('.head').children,e=>e.getBoundingClientRect());const center=e=>e.left+e.width/2;const names=Array.from(document.querySelectorAll('.file'),e=>{const range=document.createRange();range.selectNode(e.lastChild);return (e.querySelector(".file-icon").getBoundingClientRect().left+range.getBoundingClientRect().right)/2});const open=row.querySelector('.file-open').getBoundingClientRect();const download=row.querySelector('.file-download').getBoundingClientRect();return{fileCenter:center(head[0]),names,gaps:head.slice(0,4).slice(1).map((e,i)=>center(e)-center(head[i])-(i===0?14:0)),actionGap:download.left-open.right}});
         if(Math.abs(alignment.names.reduce((a,b)=>a+b,0)/alignment.names.length-alignment.fileCenter)>5||Math.max(...alignment.gaps)-Math.min(...alignment.gaps)>1||alignment.actionGap>24||alignment.actionGap<0)throw Error(JSON.stringify(alignment));
       }
-      if(width>600){
+      if(!mobile){
         const row=page.locator('.row:not(.head)').first();
         await row.hover();
         await page.waitForTimeout(200);
