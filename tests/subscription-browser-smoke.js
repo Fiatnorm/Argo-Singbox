@@ -1,11 +1,12 @@
 // Run with playwright-cli run-code --filename=tests/subscription-browser-smoke.js
 // against a generated fixture served at the UUID path (not a production account).
 async (page) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   const root = new URL('.', page.url()).href;
   const results = [];
   const foreignRequests=[];page.on('request',r=>{if(r.url().includes('www.w3.org'))foreignRequests.push(r.url())});
   for (const language of ['zh', 'en']) {
-    for (const [width, height] of [[1366, 768], [1280, 720], [1920, 1080], [820, 900], [375, 812], [360, 640]]) {
+    for (const [width, height] of [[1366, 768], [1280, 720], [1920, 1080], [820, 900], [390, 844], [360, 640], [320, 568], [375, 420]]) {
       for(const theme of ['light','dark']){
       await page.setViewportSize({ width, height });
       await page.goto(root + `index.${language}.html`);
@@ -19,9 +20,29 @@ async (page) => {
           lang: document.documentElement.lang,
           autoDate: document.querySelectorAll('.date')[1].textContent.trim() };
       });
-      const availableHeight = height - (width <= 600 ? 64 : 0);
-      if (bounds.bottom > availableHeight || bounds.right > width || bounds.pageWidth > width || bounds.pageHeight > height || bounds.rows !== 5 || bounds.lang !== language || bounds.autoDate === '—') {
+      const mobile = width <= 600;
+      if ((!mobile && (bounds.bottom > height || bounds.pageHeight > height)) || bounds.right > width || bounds.pageWidth > width || bounds.rows !== 5 || bounds.lang !== language || bounds.autoDate === '—') {
         throw Error(JSON.stringify({ language, width, height, bounds }));
+      }
+      if (mobile) {
+        const layout = await page.evaluate(() => {
+          const rect = selector => document.querySelector(selector).getBoundingClientRect();
+          const title = rect('.page-header h1');
+          const desktopHeader = getComputedStyle(document.querySelector('.head'));
+          const actions = Array.from(document.querySelectorAll('.row:not(.head) .download'), link => {
+            const {width, height} = link.getBoundingClientRect();
+            return [width, height];
+          });
+          window.scrollTo(0, document.documentElement.scrollHeight);
+          const last = rect('.row:last-child');
+          const rail = rect('.rail');
+          window.scrollTo(0, 0);
+          return {titleTop: title.top, titleBottom: title.bottom, chipTop: rect('.page-header .chip').top,
+            headerHidden: desktopHeader.display === 'none', actions, lastBottom: last.bottom, railTop: rail.top};
+        });
+        if (layout.titleTop > 90 || layout.titleBottom > layout.chipTop || !layout.headerHidden ||
+            layout.actions.length !== 15 || layout.actions.some(([w, h]) => w < 44 || h < 44) ||
+            layout.lastBottom > layout.railTop) throw Error(JSON.stringify(layout));
       }
       const typography=await page.evaluate(()=>({head:getComputedStyle(document.querySelector('.head')).fontSize,file:getComputedStyle(document.querySelector('.file')).fontSize,nav:getComputedStyle(document.querySelector('.nav-item')).fontSize,columns:document.querySelector('.head').children.length,labels:Array.from(document.querySelectorAll('.head [data-i18n]'),e=>e.textContent),icons:Array.from(document.querySelectorAll('.file svg'),e=>e.getBoundingClientRect().left),sizes:Array.from(document.querySelectorAll('[data-bytes]'),e=>[Number(e.dataset.bytes),e.textContent])}));
       if(typography.head!=='14px'||typography.file!=='16px'||typography.nav!=='12px'||typography.columns!==7)throw Error(JSON.stringify(typography));

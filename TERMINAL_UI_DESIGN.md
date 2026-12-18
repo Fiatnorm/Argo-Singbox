@@ -1,6 +1,6 @@
 # Argo-Singbox 终端与订阅中心设计
 
-对应版本 `2026.12.17.09`。默认简体中文，`ags -l` 或控制中心 11 切换中英文，保存到 `config/language` 后重绘。终端译文优先匹配完整词条，混合文字采用最早出现的最长词条。
+对应版本 `2026.12.18.01`。默认简体中文，`ags -l` 或控制中心 11 切换中英文，保存到 `config/language` 后重绘。终端译文优先匹配完整词条，混合文字采用最早出现的最长词条。
 
 ## 终端布局
 
@@ -49,11 +49,12 @@
 ## 订阅中心
 
 - 终端依次显示订阅面板、原始（`/raw`）、自适应（`/auto`）、Base64（`/base64`）、Clash/Mihomo（`/clash`）及 Sing-box（`/sing-box`）。URI 单行完整展示，仅自适应订阅显示二维码。非 TTY、`TERM=dumb` 和 `NO_COLOR` 使用 UTF-8 二维码。
-- 网页标题为 `AGS 订阅中心` / `AGS Subscription Center`。Material 3 主题默认浅色，由浏览器保存选择。保留 R2Gate 风格导航，内容居中且最大宽度 1120px，行高 54px。协议徽标位于标题旁，导航简称 Subs。
-- 七列为 File / Format / Modified / Size / Copy / Open / Download。文件名、表头、导航分别为 16px、14px、12px。桌面 File 组合约 116px，图标槽 34px、间距 8px，表头左移 14px。动作列与按钮宽 112px，按钮高 44px，列间距 12px。窄屏保留七列，隐藏文件图标槽，动作保留可访问名称。
+- 网页标题为 `AGS 订阅中心` / `AGS Subscription Center`。Material 3 主题默认浅色，由浏览器保存选择。保留 R2Gate 风格导航，桌面内容居中且最大宽度 1120px，行高 54px，协议徽标位于标题旁。导航简称 Subs。
+- 七列为 File / Format / Modified / Size / Copy / Open / Download。文件名、表头、导航分别为 16px、14px、12px。桌面 File 组合约 116px，图标槽 34px、间距 8px，表头左移 14px。动作列与按钮宽 112px，按钮高 44px，列间距 12px。动作保留可访问名称。
 - 日期格式为 `31 Aug 2026 11:10:53`，从 1000B 起显示 KB。自适应订阅沿用 Base64 修改时间，大小显示 `By client`。复制完整链接并显示结果，文件名本身不跳转。
 - Status 和 `#status` 直接检查订阅 HTTP 响应、格式与面板资源，失败时显示原因，`Check again` 可重试。导航、列名及既有状态短语保持英文。协议链接指向仓库 LICENSE，交互动效遵循减少动态效果设置。
 - `/sing-box` 输出缩进 JSON，类型为 `text/plain`。配置事务同步 `index.zh.html`、`index.en.html`、`index.html` 和图标，首页语言跟随脚本设置。面板源文件见 [assets/](assets/)。
+- 移动端从页首排版，协议徽标独占一行。订阅列表每行左侧分层显示文件名、格式、大小和时间，右侧提供三个 44px 触控按钮。短屏可纵向滚动，底部导航保持可用。
 
 ## 验证
 

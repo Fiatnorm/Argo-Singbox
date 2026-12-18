@@ -1,4 +1,4 @@
-# Argo-Singbox · AGS v2026.12.17.09
+# Argo-Singbox · AGS v2026.12.18.01
 
 Argo-Singbox 用于在 Debian 或 Ubuntu 上部署和管理 Cloudflare Tunnel 节点。脚本安装官方 Sing-box 和 cloudflared，通过 Nginx 回源，从 `ags` 菜单管理节点、订阅和服务。
 
