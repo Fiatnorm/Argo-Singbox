@@ -3,6 +3,8 @@
 async (page) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   const root = new URL('.', page.url()).href;
+  const project = await page.locator('.brand span').textContent();
+  if (!['AGS', 'AGX'].includes(project)) throw Error('unexpected project brand');
   const results = [];
   const foreignRequests=[];page.on('request',r=>{if(r.url().includes('www.w3.org'))foreignRequests.push(r.url())});
   for (const language of ['zh', 'en']) {
@@ -53,9 +55,9 @@ async (page) => {
             layout.headers !== 'File,Format,Size,QR,Copy,Open,Download' ||
             layout.palette !== (theme === 'dark' ? '#121218' : '#fef7ff') ||
             !layout.font.startsWith('"Roboto Flex"')) throw Error(JSON.stringify({width, height, theme, layout}));
-        if (await page.title() !== 'AGH Subscription' ||
+        if (await page.title() !== project + ' Subscription' ||
             await page.locator('#subscriptions h1').textContent() !== 'Subscription' ||
-            await page.locator('#subscriptions .eyebrow').textContent() !== 'AGH' ||
+            await page.locator('#subscriptions .eyebrow').textContent() !== project ||
             await page.locator('#subscriptions time').count() !== 1 ||
             await page.locator('.hero').count()) throw Error('subscription heading or timestamp mismatch');
         results.push(language + ' ' + theme + ' ' + width + 'x' + height);

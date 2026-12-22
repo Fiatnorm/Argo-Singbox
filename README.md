@@ -26,7 +26,7 @@ Argo-Singbox 用于在 Debian 或 Ubuntu 上部署和管理 Cloudflare Tunnel �
      bash argo-singbox.sh -i
    ```
 
-3. 选择「1 本地安装」，输入公开主机名和 Tunnel Token。优选入口默认 `www.wto.org:443`，回源端口默认 `3010`。安装完成后运行 `ags -x` 检查服务，再运行 `ags -n` 获取订阅。
+3. 选择「1 本地安装」，输入公开主机名和 Tunnel Token。优选入口默认 `saas.sin.fan:443`，回源端口默认 `3010`。安装完成后运行 `ags -x` 检查服务，再运行 `ags -n` 获取订阅。
 
 ### 使用配置文件
 

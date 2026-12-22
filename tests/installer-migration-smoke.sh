@@ -36,9 +36,11 @@ prompt_install_values >"$TEST_ROOT/first-install" <<'EOF'
 
 
 EOF
-grep -Fq '优选入口 [www.wto.org:443]' "$TEST_ROOT/first-install"
+grep -Fq '优选入口 [saas.sin.fan:443]' "$TEST_ROOT/first-install"
 grep -Fq 'Argo 回源端口 [3010]' "$TEST_ROOT/first-install"
 cp "$TEST_ROOT/current/argo-singbox-nodes-backup/nodes.conf" "$NODES_CONFIG"
+printf "%s\n" "SERVER=entry.example.com" "SERVER_PORT=8443" >"$ENV_FILE"
+load_env
 prompt_install_values >"$TEST_ROOT/reinstall" <<'EOF'
 
 
@@ -47,5 +49,6 @@ prompt_install_values >"$TEST_ROOT/reinstall" <<'EOF'
 4010
 EOF
 grep -Fq 'Argo 回源端口 [3010]' "$TEST_ROOT/reinstall"
-[[ "$ORIGIN_PORT" == 4010 ]]
+grep -Fq '优选入口 [entry.example.com:8443]' "$TEST_ROOT/reinstall"
+[[ "$ORIGIN_PORT" == 4010 && "$SERVER:$SERVER_PORT" == entry.example.com:8443 ]]
 printf '%s\n' INSTALLER_NAMESPACE_SMOKE_OK

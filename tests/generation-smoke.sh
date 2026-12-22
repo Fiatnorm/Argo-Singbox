@@ -226,7 +226,7 @@ grep -Fq 'href="https://raw.githubusercontent.com/Fiatnorm/Argo-Singbox/refs/hea
 ! grep -Fq 'id="license-copy"' "$PANEL_FILE"
 grep -Fq '  "outbounds": [' "$SUB_SING_BOX_FILE"
 grep -Fq '<html lang="en">' "$SUBSCRIPTION_DIR/index.en.html"
-grep -Fq '<title>AGH Subscription</title>' "$SUBSCRIPTION_DIR/index.en.html"
+grep -Fq '<title>AGS Subscription</title>' "$SUBSCRIPTION_DIR/index.en.html"
 for panel_language in zh en; do
   UI_LANGUAGE="$panel_language" write_subscription_panel
   cmp "$SUBSCRIPTION_DIR/index.$panel_language.html" "$PANEL_FILE"
