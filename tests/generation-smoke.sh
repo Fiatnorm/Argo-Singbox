@@ -208,18 +208,25 @@ grep -Fq "alias ${SUBSCRIPTION_DIR}/;" "$NGINX_CONFIG"
 grep -Fq 'index index.html;' "$NGINX_CONFIG"
 grep -Fq "location = /${UUID}/index.html {" "$NGINX_CONFIG"
 grep -Fq "alias ${ICON_FILE};" "$NGINX_CONFIG"
-grep -Fq '<h1 data-i18n="title">AGS 订阅中心</h1>' "$PANEL_FILE"
+grep -Fq '<h1>Subscription</h1>' "$PANEL_FILE"
 grep -Fq '<meta name="color-scheme" content="light dark">' "$PANEL_FILE"
 grep -Fq "<span class=\"size\" data-bytes=\"$(stat -c %s "$SUB_FILE")\">$(stat -c %s "$SUB_FILE")B</span>" "$PANEL_FILE"
-grep -Fq "<time class=\"date\">$(LC_ALL=C date -r "$SUB_BASE64_FILE" '+%d %b %Y %H:%M:%S')</time>" "$PANEL_FILE"
-grep -Fq 'src="auto-qr.svg"' "$PANEL_FILE"
+grep -Fq "Modified · <time>$(LC_ALL=C date -r "$SUB_FILE" '+%d %b %Y %H:%M:%S %Z')</time>" "$PANEL_FILE"
+[[ "$(grep -Fc '<time>' "$PANEL_FILE")" == 1 ]]
+[[ "$(grep -o 'class="download file-qr"' "$PANEL_FILE" | wc -l)" == 5 ]]
+[[ "$(grep -Fc 'add_header Profile-Title "base64:QXJnby1TaW5nYm94";' "$NGINX_CONFIG")" == 5 ]]
+[[ "$(grep -Fc 'add_header Profile-Update-Interval 24;' "$NGINX_CONFIG")" == 5 ]]
+for route in raw auto base64 clash sing-box; do
+  grep -Fq "location = /${UUID}/$route-qr.svg {" "$NGINX_CONFIG"
+  grep -Fq '<svg' "$SUBSCRIPTION_DIR/subscription.$route.svg"
+done
 ! grep -Eq 'https?://[^" ]+\.(css|js)' "$PANEL_FILE"
 ! grep -Fq 'Argo-Singbox · 自适应订阅的内容与大小随客户端格式变化.' "$PANEL_FILE"
 grep -Fq 'href="https://raw.githubusercontent.com/Fiatnorm/Argo-Singbox/refs/heads/main/LICENSE"' "$PANEL_FILE"
 ! grep -Fq 'id="license-copy"' "$PANEL_FILE"
 grep -Fq '  "outbounds": [' "$SUB_SING_BOX_FILE"
 grep -Fq '<html lang="en">' "$SUBSCRIPTION_DIR/index.en.html"
-grep -Fq '<title>AGS Subscription Center</title>' "$SUBSCRIPTION_DIR/index.en.html"
+grep -Fq '<title>AGH Subscription</title>' "$SUBSCRIPTION_DIR/index.en.html"
 for panel_language in zh en; do
   UI_LANGUAGE="$panel_language" write_subscription_panel
   cmp "$SUBSCRIPTION_DIR/index.$panel_language.html" "$PANEL_FILE"
@@ -261,7 +268,9 @@ if [[ -n "${SUBSCRIPTION_PREVIEW_FILE:-}" ]]; then
   install -m 644 "$ICON_FILE" "$preview_dir/favicon.svg"
   install -m 644 "$SUBSCRIPTION_DIR/index.zh.html" "$preview_dir/index.zh.html"
   install -m 644 "$SUBSCRIPTION_DIR/index.en.html" "$preview_dir/index.en.html"
-  install -m 644 "$SUB_AUTO_QR_FILE" "$preview_dir/auto-qr.svg"
+  for route in raw auto base64 clash sing-box; do
+    install -m 644 "$SUBSCRIPTION_DIR/subscription.$route.svg" "$preview_dir/$route-qr.svg"
+  done
   install -m 644 "$SUB_FILE" "$preview_dir/raw"
   install -m 644 "$SUB_BASE64_FILE" "$preview_dir/base64"
   install -m 644 "$SUB_BASE64_FILE" "$preview_dir/auto"

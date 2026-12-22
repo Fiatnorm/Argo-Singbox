@@ -59,15 +59,15 @@ manage_bbr <<< n >"$TEST_DIR/tools"
 grep -Fq 'UNDERhttps://github.com/ylx2016/Linux-NetSpeed' "$TEST_DIR/tools"
 WARP_ENABLED=1
 (configure_warp_rules geosites WARP_GEOSITES <<< 0) >"$TEST_DIR/geosite-child"
-! grep -Fq "https://geosite-explorer.pages.dev/" "$TEST_DIR/geosite-child"
+! grep -Fq "https://github.com/SagerNet/sing-geosite/tree/rule-set" "$TEST_DIR/geosite-child"
 WARP_PROXY_PORT=40000
 warp_status() { printf Disabled; }
 (configure_warp <<< 0) >"$TEST_DIR/geosite"
-! grep -Fq 'https://geosite-explorer.pages.dev/' "$TEST_DIR/geosite"
+! grep -Fq 'https://github.com/SagerNet/sing-geosite/tree/rule-set' "$TEST_DIR/geosite"
 WARP_ENABLED=1
 (configure_warp_rules geosites WARP_GEOSITES <<<'1
 0') >"$TEST_DIR/geosite-input"
-grep -Eq '^  • geosite url UNDERhttps://geosite-explorer.pages.dev/$' "$TEST_DIR/geosite-input"
+grep -Eq '^  • geosite url UNDERhttps://github.com/SagerNet/sing-geosite/tree/rule-set$' "$TEST_DIR/geosite-input"
 ! grep -Fq '可添加的 geosite' "$TEST_DIR/geosite"
 C_UNDERLINE=''
 ensure_nodes_config() { :; }

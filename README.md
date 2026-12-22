@@ -1,4 +1,4 @@
-# Argo-Singbox · AGS v2026.12.18.01
+# Argo-Singbox · AGS v2026.12.22.01
 
 Argo-Singbox 用于在 Debian 或 Ubuntu 上部署和管理 Cloudflare Tunnel 节点。脚本安装官方 Sing-box 和 cloudflared，通过 Nginx 回源，从 `ags` 菜单管理节点、订阅和服务。
 
@@ -52,7 +52,7 @@ ags -f /path/to/argo-singbox.env
 ## 节点与订阅
 
 - **管理节点**：运行 `ags -c` 添加、修改或删除节点，保存后同步订阅。节点出站可选直连、指定 IPv4/IPv6 直连、HTTP CONNECT（仅 TCP）或 SOCKS5。
-- **导入客户端**：从 `ags -n` 复制与客户端匹配的订阅链接，粘贴到客户端的订阅导入页面。也可打开订阅面板，在 Status 页检查链接和格式。Sing-box 订阅包含 TUN、DNS 和路由，启用 TUN 需要客户端平台支持和相应权限。
+- **导入客户端**：客户端收到订阅名称 `Argo-Singbox` 和 24 小时更新间隔。从 `ags -n` 复制与客户端匹配的订阅链接，粘贴到客户端的订阅导入页面。也可打开订阅面板，在 Status 页检查链接和格式。Sing-box 订阅包含 TUN、DNS 和路由，启用 TUN 需要客户端平台支持和相应权限。
 - **传输设置**：默认启用带 padding 的 h2mux。可在配置中心调整多路复用和客户端指纹。TCP Brutal 依赖 h2mux 和当前内核的 `brutal` 模块。
 
 优选入口或客户端指纹修改只更新订阅。核心配置变化会重启 Sing-box，原核心连接会断开。Cloudflare Tunnel 仅在隧道服务配置变化时重启。
