@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-VERSION="2026.12.22.01"
+VERSION="2026.12.27.05"
 PROJECT_NAME="Argo-Singbox"
 PROJECT_CODE="AGS"
 SCRIPT_NAME="argo-singbox.sh"
@@ -46,7 +46,6 @@ DEFAULT_SERVER="saas.sin.fan"
 DEFAULT_SERVER_PORT="443"
 
 DEFAULT_ORIGIN_PORT=3010
-WARP_NODE_RULES=""
 DEFAULT_STATS_API_PORT=18085
 DEFAULT_BRUTAL_UP_MBPS=1000
 DEFAULT_BRUTAL_DOWN_MBPS=1000
@@ -100,20 +99,33 @@ UI_EN=(
   ['客户端指纹选项无效.']='Invalid fingerprint option.'
   ['客户端指纹已更新']='Client fingerprint updated'
   ['WARP 出口']='WARP egress'
-  ['WARP 出口无效.']='Invalid WARP egress.'
-  ['节点 WARP 设置']='Node WARP settings'
-  ['独立']='Independent'
-  ['设置独立规则']='Set independent rules'
-  ['All 匹配全部目标网站，None 取消.']='All matches every destination. None cancels it.'
+  ['请选择 [跟随全局]: ']='Select [Global]: '
+  ['请选择 [独立设置]: ']='Select [Custom]: '
+  ['请选择 [关闭]: ']='Select [Off]: '
+  ['手动修改后重新应用']='Reapply manual edits'
+  ['无法写入节点配置.']='Could not write the node configuration.'
+  ['配置验证失败 · 正在恢复运行文件']='Apply failed. Restoring runtime files'
+  ['配置文件含 NUL 字节.']='Configuration contains a NUL byte.'
+  ['节点配置含控制字符.']='Control characters in node record.'
+  ['行重复定义']='duplicates key'
+  ['跟随全局']='Global'
+  ['独立设置']='Custom'
+  ['关闭']='Off'
+  ['WARP 分流']='WARP routing'
+  ['All 匹配全部目标, None 清空当前项.']='All matches all targets. None clears this field.'
+  ['节点配置需要九个字段.']='Expected nine node fields.'
+  ['WARP 末三项必须留空.']='Leave the last three WARP fields empty.'
+  ['WARP 模式无效.']='Invalid WARP mode.'
+  ['WARP 域名或分类无效.']='Invalid WARP domains or categories.'
+  ['配置未生效 · 已恢复运行文件, 请检查手动修改.']='Apply failed. Runtime files restored. Check your edits.'
   ['WARP 状态']='WARP status'
   ['IPv4 出口']='IPv4 egress'
   ['IPv6 出口']='IPv6 egress'
   ['WARP 配置']='WARP configuration'
   ['未检测到可用路由']='No usable route detected'
   ['WARP 出口 [warp-IPv4 / warp-IPv6; 默认 warp-IPv4]: ']='WARP egress [warp-IPv4 / warp-IPv6; default warp-IPv4]: '
-  ['请先从域名规则删除 all.']='Remove all from the domain rules first.'
+  ['WARP 出口 [warp-IPv4 / warp-IPv6; 默认 warp-IPv6]: ']='WARP egress [warp-IPv4 / warp-IPv6; default warp-IPv6]: '
   ['使用全局设置']='Using global settings'
-  ['恢复全局设置']='Restore global settings'
   ['节点 WARP 配置无效.']='Invalid node WARP configuration.'
   ['all 必须单独填写在域名规则中.']='Enter all by itself in the domain field.'
   ['Argo 回源端口']='Argo origin port'
@@ -425,7 +437,7 @@ UI_EN=(
   ['保留']='keep'
   ['逗号分隔']='comma-separated'
   ['默认直连']='Direct by default'
-  ['- 恢复直连']='- Restore direct'
+  ['Direct · 恢复直连']='Direct · Restore direct connection'
   ['握手正常']='handshake OK'
   ['-=直连']='-=direct'
   ['必须以']='Must be'
@@ -522,8 +534,10 @@ UI_EN=(
   ['未知安装模式: ']='Unknown installation mode:'
   ['未知页面提示模式: ']='Unknown page prompt mode:'
   ['未确认']=Unconfirmed
-  ['未确认出口']='Unconfirmed export'
-  ['未能验证公网出口, 请检查网络或']='Unable to verify public network exit, please check the network or'
+  ['公网 IP 查询失败 · 未确认出口']='Public IP lookup failed · Egress unverified'
+  ['公网 IP 查询失败 · 无法确认 IPv4/IPv6']='Public IP lookup failed · IPv4/IPv6 unverified'
+  ['未能验证公网出口, 请检查网络后重试.']='Could not verify public egress. Check the network and retry.'
+  ['未能验证公网出口, 未生成 Sing-box 配置.']='Could not verify public egress. Sing-box configuration was not generated.'
   ['未运行']='Not running'
   ['未运行.']='Not running.'
   ['未运行或无法读取进程信息']='Not running or cannot read process information'
@@ -807,7 +821,20 @@ UI_EN=(
   ['配置未变更']='Configuration unchanged'
   ['配置未生效']='Configuration does not take effect'
   ['配置检查']='Configuration check'
-  ['配置维护']=Configuration
+  ['配置文件必须使用绝对路径.']='Use an absolute path to the config file.'
+  ['逗号分隔, + 添加, - 删除, 省略符号则添加.']='Separate with commas. Use + to add (default) or - to remove.'
+  ['配置维护']='Config maintenance'
+  ['重载配置']='Reload config'
+  ['导入配置']='Import config'
+  ['节点 WARP']='Node WARP'
+  ['geosite 规则']='geosite rules'
+  ['分流模式']='Routing mode'
+  ['分流模式无效.']='Invalid routing mode.'
+  ['跳过 WARP']='Bypass WARP'
+  ['Global · 跟随全局']='Global · Use global rules'
+  ['Custom · 独立设置']='Custom · Use node rules'
+  ['Off    · 跳过 WARP']='Off    · Bypass WARP'
+  ['节点标签不能为空.']='Node tag cannot be empty.'
   ['配置输入']='Configuration input'
   ['配置验证失败']='Configuration verification failed'
   ['重启会立即中断']='Restart will interrupt immediately'
@@ -1016,16 +1043,33 @@ system_summary() {
   kernel="$(uname -r)"
   printf '%s · %s · Kernel %s' "$os" "$arch" "${kernel%%[+-]*}"
 }
-geojs_field() {
+ip_json_string() {
   if command -v jq >/dev/null 2>&1; then
-    jq -r --arg key "$2" '.[$key] // empty' <<<"$1" 2>/dev/null || true
+    jq -rs --arg key "$2" 'select(length == 1) | .[0] | objects | .[$key] | strings' \
+      <<<"$1" 2>/dev/null || true
   else
-    # 首次安装尚无 jq; GeoJS 是平面 JSON, 兼容紧凑与多行响应.
-    tr '\n' ' ' <<<"$1" | sed -n "s/.*\"$2\"[[:space:]]*:[[:space:]]*\"\([^\"]*\)\".*/\1/p" | head -n 1
+    # The install path can reach this before jq is available. Both APIs return flat objects.
+    local json object_pattern='^[[:space:]]*\{.*\}[[:space:]]*$'
+    json="$(tr '\n' ' ' <<<"$1")"
+    [[ "$json" =~ $object_pattern ]] || return 0
+    sed -n "s/.*\"$2\"[[:space:]]*:[[:space:]]*\"\([^\"]*\)\".*/\1/p" <<<"$json"
   fi
 }
-geojs_query() {
-  local family="$1" route source destination=1.1.1.1
+public_ip_from_json() {
+  local family="$1" ip
+  ip="$(ip_json_string "$2" ip)"
+  case "$family" in
+    4) valid_ipv4 "$ip" || return 1 ;;
+    6) [[ "$ip" == *:* && "$ip" != :: && "$ip" != ::1 ]] &&
+       valid_ipv6 "$ip" || return 1 ;;
+    *) return 1 ;;
+  esac
+  printf '%s\n' "$ip"
+}
+
+public_ip_query() {
+  local family="$1" route source destination=1.1.1.1 json url
+  [[ "$family" == 4 || "$family" == 6 ]] || return 1
   [[ "$family" != 6 ]] || destination=2606:4700:4700::1111
   route="$(ip -"$family" route get "$destination" 2>/dev/null)" || return 1
   source="$(awk '{for(i=1;i<NF;i++) if($i=="src") {print $(i+1); exit}}' <<<"$route")"
@@ -1033,27 +1077,30 @@ geojs_query() {
     4) valid_ipv4 "$source" && [[ "$source" != 0.* && "$source" != 127.* && "$source" != 169.254.* ]] || return 1 ;;
     6) [[ "$source" == *:* && "$source" != :: && "$source" != ::1 && "${source,,}" != fe[89ab]* ]] || return 1 ;;
   esac
-  # Keep the request on the interface selected for this address family.
-  curl -"$family"fsS --noproxy '*' --interface "$source" --connect-timeout 2 --max-time 3 \
-    "$GEOJS_GEO_URL" 2>/dev/null || true
+  for url in "$GEOJS_GEO_URL" "https://$family.ident.me/json"; do
+    if json="$(curl -"$family"fsS --noproxy '*' --interface "$source" --connect-timeout 2 --max-time 3 \
+      "$url" 2>/dev/null)" && public_ip_from_json "$family" "$json" >/dev/null; then
+      printf '%s\n' "$json"
+      return 0
+    fi
+  done
+  # A usable route with no verified response is distinct from a missing route.
+  return 0
 }
 detect_public_ips() {
   local stage ipv4_pid ipv6_pid
   [[ "${PUBLIC_IPS_DETECTED:-0}" == 1 ]] && return 0
   stage="$(mktemp -d)" || return 1
-  geojs_query 4 >"$stage/ipv4" & ipv4_pid=$!
-  geojs_query 6 >"$stage/ipv6" & ipv6_pid=$!
+  public_ip_query 4 >"$stage/ipv4" & ipv4_pid=$!
+  public_ip_query 6 >"$stage/ipv6" & ipv6_pid=$!
   PUBLIC_IPV4_ROUTE=1 PUBLIC_IPV6_ROUTE=1
   wait "$ipv4_pid" || PUBLIC_IPV4_ROUTE=0
   wait "$ipv6_pid" || PUBLIC_IPV6_ROUTE=0
   PUBLIC_IPV4_JSON="$(cat "$stage/ipv4")"
   PUBLIC_IPV6_JSON="$(cat "$stage/ipv6")"
   rm -rf "$stage"
-  PUBLIC_IPV4="$(geojs_field "$PUBLIC_IPV4_JSON" ip)"
-  PUBLIC_IPV6="$(geojs_field "$PUBLIC_IPV6_JSON" ip)"
-  [[ "$PUBLIC_IPV4" =~ ^[0-9]+(\.[0-9]+){3}$ ]] && valid_ipv4 "$PUBLIC_IPV4" || PUBLIC_IPV4=""
-  [[ "$PUBLIC_IPV6" == *:* && "$PUBLIC_IPV6" != :: && "$PUBLIC_IPV6" != ::1 ]] &&
-    valid_endpoint_host "$PUBLIC_IPV6" || PUBLIC_IPV6=""
+  PUBLIC_IPV4="$(public_ip_from_json 4 "$PUBLIC_IPV4_JSON" || true)"
+  PUBLIC_IPV6="$(public_ip_from_json 6 "$PUBLIC_IPV6_JSON" || true)"
   PUBLIC_IPS_DETECTED=1
 }
 direct_strategy() {
@@ -1069,7 +1116,7 @@ select_node_egress() {
   local current="$1" choice default=4
   detect_public_ips
   [[ "$current" == direct:ipv6 || ( -z "$PUBLIC_IPV4" && -n "$PUBLIC_IPV6" ) ]] && default=6
-  [[ -n "$PUBLIC_IPV4" || -n "$PUBLIC_IPV6" ]] || die "未能验证公网出口, 请检查网络或 GeoJS 后重试."
+  [[ -n "$PUBLIC_IPV4" || -n "$PUBLIC_IPV6" ]] || die "未能验证公网出口, 请检查网络后重试."
   menu_hint "$(pad_right "$(ui_text 'IPv4 出口')" "$UI_LABEL_WIDTH")  ${PUBLIC_IPV4:-没有}"
   menu_hint "$(pad_right "$(ui_text 'IPv6 出口')" "$UI_LABEL_WIDTH")  ${PUBLIC_IPV6:-没有}"
   if [[ -n "$PUBLIC_IPV4" && -n "$PUBLIC_IPV6" ]]; then
@@ -1107,7 +1154,7 @@ traffic_timer_status() {
     ui_printf '已启用 · 每分钟'
   else ui_printf '未启用 · 定时器已停止'; fi
 }
-is_direct_outbound() { [[ -z "$1" || "$1" == direct:ipv4 || "$1" == direct:ipv6 ]]; }
+is_direct_outbound() { [[ -z "$1" || "$1" == direct || "$1" == direct:ipv4 || "$1" == direct:ipv6 ]]; }
 GEOJS_GEO_URL="https://get.geojs.io/v1/ip/geo.json"
 public_ip_details() {
   local family="$1" json ip country asn organization
@@ -1115,20 +1162,22 @@ public_ip_details() {
   if [[ "${PUBLIC_IPS_DETECTED:-0}" == 1 ]]; then
     if [[ "$family" == 4 ]]; then json="${PUBLIC_IPV4_JSON:-}"; else json="${PUBLIC_IPV6_JSON:-}"; fi
   else
-    json="$(geojs_query "$family")" || return 1
+    json="$(public_ip_query "$family")" || return 1
   fi
   json="$(tr '\n' ' ' <<<"$json")"
   [[ -n "$json" ]] || return 1
   if command -v jq >/dev/null 2>&1; then
     IFS='|' read -r ip country asn organization < <(jq -r '
-      [.ip // "", .country_code // "", .asn // "", .organization_name // .organization // ""]
+      [.ip // "", .country_code // .cc // "", .asn // "", .organization_name // .organization // .aso // ""]
       | map(tostring) | join("|")' <<<"$json" 2>/dev/null) || return 1
   else
-    ip="$(sed -n 's/.*"ip"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' <<<"$json" | head -n 1)"
-    country="$(sed -n 's/.*"country_code"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' <<<"$json" | head -n 1)"
+    ip="$(ip_json_string "$json" ip)"
+    country="$(ip_json_string "$json" country_code)"
+    [[ -n "$country" ]] || country="$(ip_json_string "$json" cc)"
     asn="$(sed -n 's/.*"asn"[[:space:]]*:[[:space:]]*\([0-9]*\).*/\1/p' <<<"$json" | head -n 1)"
-    organization="$(sed -n 's/.*"organization_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' <<<"$json" | head -n 1)"
-    [[ -n "$organization" ]] || organization="$(sed -n 's/.*"organization"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' <<<"$json" | head -n 1)"
+    organization="$(ip_json_string "$json" organization_name)"
+    [[ -n "$organization" ]] || organization="$(ip_json_string "$json" organization)"
+    [[ -n "$organization" ]] || organization="$(ip_json_string "$json" aso)"
   fi
   if [[ "$family" == "4" ]]; then
     valid_ipv4 "$ip" || return 1
@@ -1144,7 +1193,7 @@ public_ip_missing() {
   if [[ "${!route:-1}" == 0 ]]; then
     printf '未检测到可用路由'
   else
-    printf 'GeoJS 查询失败 · 未确认出口'
+    printf '公网 IP 查询失败 · 未确认出口'
   fi
 }
 
@@ -1461,7 +1510,7 @@ require_root() {
 load_env() {
   # Runtime configuration must not override the separately saved UI language.
   if [[ -f "$ENV_FILE" ]]; then
-    load_config_file "$ENV_FILE" quiet
+    load_config_file "$ENV_FILE" quiet || return 1
   fi
   UUID="${UUID:-}"
   ARGO_DOMAIN="${ARGO_DOMAIN:-}"
@@ -1480,7 +1529,6 @@ load_env() {
   TCP_BRUTAL_ENABLED="${TCP_BRUTAL_ENABLED:-1}"
   OUTBOUND_IP_FAMILY="${OUTBOUND_IP_FAMILY:-auto}"
   CLIENT_FINGERPRINT="${CLIENT_FINGERPRINT:-chrome}"
-  WARP_NODE_RULES="${WARP_NODE_RULES:-}"
   WARP_IP_FAMILY="${WARP_IP_FAMILY:-ipv4}"
 }
 
@@ -1490,7 +1538,6 @@ ensure_project_layout() {
 }
 
 save_env() {
-  validate_node_warp_rules || return 1
   local old_umask temp
   old_umask="$(umask)"
   ensure_project_layout
@@ -1515,7 +1562,6 @@ save_env() {
     printf 'TCP_BRUTAL_ENABLED=%q\n' "$TCP_BRUTAL_ENABLED"
     printf 'OUTBOUND_IP_FAMILY=%q\n' "$OUTBOUND_IP_FAMILY"
     printf 'CLIENT_FINGERPRINT=%q\n' "$CLIENT_FINGERPRINT"
-    printf "WARP_NODE_RULES='%s'\n" "$WARP_NODE_RULES"
     printf 'WARP_IP_FAMILY=%q\n' "$WARP_IP_FAMILY"
   } >"$temp"
   chmod 600 "$temp"
@@ -1575,15 +1621,16 @@ valid_endpoint_host() {
 }
 config_import_key_allowed() {
   case "$1" in
-    UUID|ARGO_DOMAIN|SERVER|SERVER_PORT|ARGO_TOKEN|ORIGIN_PORT|WARP_ENABLED|WARP_PROXY_PORT|WARP_DOMAINS|WARP_NODE_RULES|WARP_GEOSITES|STATS_API_PORT|BRUTAL_UP_MBPS|BRUTAL_DOWN_MBPS|MULTIPLEX_ENABLED|TCP_BRUTAL_ENABLED|OUTBOUND_IP_FAMILY|CLIENT_FINGERPRINT|WARP_IP_FAMILY) return 0 ;;
+    UUID|ARGO_DOMAIN|SERVER|SERVER_PORT|ARGO_TOKEN|ORIGIN_PORT|WARP_ENABLED|WARP_PROXY_PORT|WARP_DOMAINS|WARP_GEOSITES|STATS_API_PORT|BRUTAL_UP_MBPS|BRUTAL_DOWN_MBPS|MULTIPLEX_ENABLED|TCP_BRUTAL_ENABLED|OUTBOUND_IP_FAMILY|CLIENT_FINGERPRINT|WARP_IP_FAMILY) return 0 ;;
     *) return 1 ;;
   esac
 }
 
 load_config_file() {
-  local file="$1" line key value line_number=0 server_value="" server_seen=0 server_port_seen=0
+  local file="$1" line key value line_number=0 seen="|" server_value=""
   [[ -f "$file" && ! -L "$file" && -r "$file" ]] || die "配置文件必须是可读的普通文件, 且不能是符号链接: ${file}"
   (( $(wc -c <"$file") <= 65536 )) || die "配置文件超过 64 KiB, 拒绝导入."
+  if IFS= read -r -d '' line <"$file"; then die "配置文件含 NUL 字节."; fi
   while IFS= read -r line || [[ -n "$line" ]]; do
     ((line_number+=1))
     line="${line%$'\r'}"
@@ -1594,6 +1641,8 @@ load_config_file() {
     key="${BASH_REMATCH[1]}"; value="${BASH_REMATCH[2]}"
     value="${value%"${value##*[![:space:]]}"}"
     config_import_key_allowed "$key" || die "配置文件第 ${line_number} 行包含未知字段: ${key}"
+    [[ "$seen" != *"|${key}|"* ]] || die "配置文件第 ${line_number} 行重复定义 ${key}."
+    seen+="${key}|"
     if [[ "$value" == \'*\' && ${#value} -ge 2 ]]; then
       value="${value:1:${#value}-2}"
       [[ "$value" != *\'* ]] || die "配置文件第 ${line_number} 行的单引号值无效."
@@ -1609,14 +1658,13 @@ load_config_file() {
       esac
     fi
     if [[ "$key" == "SERVER" ]]; then
-      server_value="$value"; server_seen=1
+      server_value="$value"
     else
       printf -v "$key" '%s' "$value"
-      [[ "$key" == "SERVER_PORT" ]] && server_port_seen=1
     fi
   done <"$file"
-  if ((server_seen)); then
-    if ((server_port_seen)); then
+  if [[ "$seen" == *'|SERVER|'* ]]; then
+    if [[ "$seen" == *'|SERVER_PORT|'* ]]; then
       valid_endpoint_host "$server_value" || die "配置文件中的 SERVER 无效."
       SERVER="$server_value"
     else
@@ -1861,8 +1909,7 @@ validate_environment() {
   BRUTAL_DOWN_MBPS="$((10#$BRUTAL_DOWN_MBPS))"
   [[ "$TCP_BRUTAL_ENABLED" =~ ^[01]$ ]] || die "TCP Brutal 启停配置无效."
   [[ "$CLIENT_FINGERPRINT" =~ ^(chrome|firefox)$ ]] || die "客户端指纹无效."
-  [[ "$WARP_IP_FAMILY" =~ ^(ipv4|ipv6)$ ]] || die "WARP 出口无效."
-  validate_node_warp_rules || return 1
+  [[ "$WARP_IP_FAMILY" =~ ^(ipv4|ipv6)$ ]] || die "WARP 出口选项无效."
   [[ "$WARP_ENABLED" =~ ^[01]$ ]] || die "WARP 启停配置无效."
   [[ "$OUTBOUND_IP_FAMILY" =~ ^(auto|ipv4|ipv6)$ ]] || die "节点落地 IP 配置无效."
   local port_key
@@ -1871,6 +1918,8 @@ validate_environment() {
     normalized_port="$(normalize_port "${!port_key}")" || die "端口无效."
     printf -v "$port_key" '%s' "$normalized_port"
   done
+  WARP_DOMAINS="$(normalize_warp_domains "$WARP_DOMAINS")" || return 1
+  WARP_GEOSITES="$(normalize_warp_geosites "$WARP_GEOSITES")" || return 1
   ((10#$STATS_API_PORT != 10#$ORIGIN_PORT)) || die "流量统计 API 端口不能与 Argo 回源端口相同."
   if [[ "$WARP_ENABLED" == "1" ]]; then
     valid_port "$WARP_PROXY_PORT" || die "WARP 本地代理端口无效."
@@ -1880,16 +1929,15 @@ validate_environment() {
       awk -F'|' -v port="$WARP_PROXY_PORT" '$4 == port {found=1} END {exit !found}' "$NODES_CONFIG"; then
       die "WARP 代理端口不能与节点监听端口相同: ${WARP_PROXY_PORT}"
     fi
-    WARP_DOMAINS="$(normalize_warp_domains "$WARP_DOMAINS")" || return 1
-    WARP_GEOSITES="$(normalize_warp_geosites "$WARP_GEOSITES")" || return 1
     validate_shared_warp_port || return 1
   fi
 }
 
 normalize_warp_domains() {
-  local input="$1" item host output="" seen="," old_ifs="$IFS"
-  IFS=','
-  for item in $input; do
+  local input="$1" item host output="" seen=","
+  local -a items
+  IFS=',' read -ra items <<<"$input"
+  for item in "${items[@]}"; do
     item="${item//[[:space:]]/}"
     [[ -n "$item" ]] || continue
     host="${item#*://}"; host="${host%%/*}"; host="${host%%:*}"
@@ -1901,14 +1949,14 @@ normalize_warp_domains() {
     output+="${output:+,}${host}"
     seen+="${host},"
   done
-  IFS="$old_ifs"
   printf '%s\n' "$output"
 }
 
 normalize_warp_geosites() {
-  local input="$1" item category output="" seen="," old_ifs="$IFS"
-  IFS=','
-  for item in $input; do
+  local input="$1" item category output="" seen=","
+  local -a items
+  IFS=',' read -ra items <<<"$input"
+  for item in "${items[@]}"; do
     item="${item//[[:space:]]/}"
     [[ -n "$item" ]] || continue
     category="${item,,}"
@@ -1920,77 +1968,38 @@ normalize_warp_geosites() {
     output+="${output:+,}${category}"
     seen+="${category},"
   done
-  IFS="$old_ifs"
   printf '%s\n' "$output"
 }
 
-# Base64 keys preserve node labels containing whitespace and punctuation.
-node_warp_rule() {
-  local key record
-  local -a records
-  [[ -n "$WARP_NODE_RULES" ]] || return 0
-  key="$(printf '%s' "$1" | base64 -w0)" || return 1
-  IFS='~' read -ra records <<<"$WARP_NODE_RULES"
-  for record in "${records[@]}"; do
-    if [[ "$record" == "$key:"* ]]; then
-      printf '%s\n' "${record#*:}"
-      break
-    fi
-  done
-}
-
-set_node_warp_rule() {
-  local key record updated=""
-  local -a records
-  key="$(printf '%s' "$1" | base64 -w0)" || return 1
-  IFS='~' read -ra records <<<"$WARP_NODE_RULES"
-  for record in "${records[@]}"; do
-    [[ "$record" == "$key:"* ]] || updated+="${updated:+~}$record"
-  done
-  [[ -z "$2" ]] || updated+="${updated:+~}$key:$2"
-  WARP_NODE_RULES="$updated"
-}
-
-validate_node_warp_rules() {
-  local record key family domains geosites canonical seen="~"
-  local -a records
-  local format='^([A-Za-z0-9+/]+={0,2}):(ipv4|ipv6):([a-z0-9.,-]*):([a-z0-9_!@.,-]*)$'
-  [[ -n "$WARP_NODE_RULES" ]] || return 0
-  [[ "$WARP_NODE_RULES" != *~ ]] || die "节点 WARP 配置无效."
-  IFS='~' read -ra records <<<"$WARP_NODE_RULES"
-  for record in "${records[@]}"; do
-    [[ "$record" =~ $format ]] || die "节点 WARP 配置无效."
-    key="${BASH_REMATCH[1]}" family="${BASH_REMATCH[2]}" domains="${BASH_REMATCH[3]}" geosites="${BASH_REMATCH[4]}"
-    [[ "$seen" != *"~$key~"* ]] || die "节点 WARP 配置无效."
-    seen+="$key~"
-    canonical="$(normalize_node_warp_rule "$family" "$domains" "$geosites")" || return 1
-    [[ "$canonical" == "$family:$domains:$geosites" ]] || die "节点 WARP 配置无效."
-  done
+# Short readers discard the remaining fields. Keep empty trailing columns.
+read_node() {
+  IFS='|' read -r "$@" _ || [[ -n "${!1}" ]]
 }
 
 normalize_node_warp_rule() {
   local family="${1,,}" domains="$2" geosites
   [[ "$family" == ipv4 || "$family" == ipv6 ]] || die "WARP 出口选项无效."
+  [[ ",${domains,,}," != *,none,* && ",${3,,}," != *,none,* ]] || die "WARP 域名或分类无效."
   geosites="$(normalize_warp_geosites "$3")" || return 1
   if [[ "${domains,,}" == all && -z "$geosites" ]]; then
-    printf '%s:all:\n' "$family"
+    printf 'custom|all||warp:%s\n' "$family"
     return 0
   fi
   domains="$(normalize_warp_domains "$domains")" || return 1
   [[ ",$domains," != *,all,* && ",$geosites," != *,all,* ]] ||
     die "all 必须单独填写在域名规则中."
-  printf '%s:%s:%s\n' "$family" "$domains" "$geosites"
+  printf 'custom|%s|%s|warp:%s\n' "$domains" "$geosites" "$family"
 }
 
 warp_geosite_categories() {
-  local tag policy categories="$WARP_GEOSITES"
-  [[ "$WARP_ENABLED" == 1 ]] || return 0
-  if [[ -s "$NODES_CONFIG" ]]; then
-    while IFS='|' read -r tag _ || [[ -n "$tag" ]]; do
-      policy="$(node_warp_rule "$tag")" || return 1
-      [[ -z "$policy" ]] || categories+=",${policy##*:}"
-    done <"$NODES_CONFIG"
-  fi
+  local tag mode sites categories="" global_sites="${WARP_GEOSITES:-}"
+  [[ "$WARP_ENABLED" == 1 && -s "$NODES_CONFIG" ]] || return 0
+  while read_node tag _ _ _ _ mode _ sites _; do
+    case "$mode" in
+      global) categories+=",$global_sites"; global_sites="" ;;
+      custom) categories+=",$sites" ;;
+    esac
+  done <"$NODES_CONFIG"
   normalize_warp_geosites "$categories"
 }
 
@@ -2054,7 +2063,7 @@ node_outbound_value() {
       ipv4_only|prefer_ipv4) host="${PUBLIC_IPV4:-${PUBLIC_IPV6:-}}" ;;
       ipv6_only|prefer_ipv6) host="${PUBLIC_IPV6:-${PUBLIC_IPV4:-}}" ;;
     esac
-    [[ -n "$1" ]] || host="${2:-$host}"
+    [[ -n "$1" && "$1" != direct ]] || host="${2:-$host}"
     printf 'Direct · %s' "${host:-$(ui_text 未知)}"
     return
   fi
@@ -2068,10 +2077,13 @@ node_outbound_value() {
 
 ensure_nodes_config() {
   [[ -f "$NODES_CONFIG" ]] && return
+  local origin
+  origin="$(normalize_port "$ORIGIN_PORT")" || die "Argo 回源端口无效."
+  ((origin <= 65532)) || die "端口过大, 无法为全部节点顺延监听端口."
   cat >"$NODES_CONFIG" <<EOF
-AGS-Vl|vless|/ags-vl|$((ORIGIN_PORT + 1))|
-AGS-Vm|vmess|/ags-vm|$((ORIGIN_PORT + 2))|
-AGS-Tr|trojan|/ags-tr|$((ORIGIN_PORT + 3))|
+AGS-Vl|vless|/ags-vl|$((origin + 1))||global|||
+AGS-Vm|vmess|/ags-vm|$((origin + 2))||global|||
+AGS-Tr|trojan|/ags-tr|$((origin + 3))||global|||
 EOF
   chmod 600 "$NODES_CONFIG"
 }
@@ -2094,31 +2106,45 @@ next_node_port() {
 }
 
 validate_nodes_config() {
-  local tag protocol path port socks extra seen_tags="|" seen_paths="|" seen_ports="|" canonical="" original_port changed=0 temp line separators
-  [[ -s "$NODES_CONFIG" ]] || die "节点配置为空: ${NODES_CONFIG}"
+  local tag protocol path port socks seen_tags="|" seen_paths="|" seen_ports="|" canonical="" original_port changed=0 temp line
+  local row=0 mode domains sites family fields normalized
+  [[ -f "$NODES_CONFIG" && ! -L "$NODES_CONFIG" && -s "$NODES_CONFIG" ]] || die "节点配置为空: ${NODES_CONFIG}"
+  if IFS= read -r -d '' line <"$NODES_CONFIG"; then die "nodes.conf · 节点配置含控制字符."; fi
   while IFS= read -r line || { [[ -n "$line" ]] && changed=1; }; do
-    separators="${line//[!|]/}"
-    [[ ${#separators} == 4 ]] || die "节点配置字段数量错误."
-    IFS='|' read -r tag protocol path port socks extra <<<"$line"
-    [[ -n "$tag" && -z "${extra:-}" ]] || die "节点配置字段数量错误."
-    valid_node_tag "$tag" || die "节点标签无效: ${tag}"
+    ((row+=1))
+    fields="${line//[!|]/}"
+    [[ ${#fields} == 8 ]] || die "nodes.conf:$row · 节点配置需要九个字段."
+    [[ "$line" != *[[:cntrl:]]* ]] || die "nodes.conf:$row · 节点配置含控制字符."
+    read_node tag protocol path port socks mode domains sites family <<<"$line"
+    case "$mode" in
+      global|off) [[ -z "$family$domains$sites" ]] || die "nodes.conf:$row · WARP 末三项必须留空." ;;
+      custom)
+        [[ "$family" == warp:ipv4 || "$family" == warp:ipv6 ]] ||
+          die "nodes.conf:$row · WARP 出口选项无效."
+        normalized="$(normalize_node_warp_rule "${family#warp:}" "$domains" "$sites")" &&
+          [[ "$normalized" == "$mode|$domains|$sites|$family" ]] ||
+          die "nodes.conf:$row · WARP 域名或分类无效."
+        ;;
+      *) die "nodes.conf:$row · WARP 模式无效." ;;
+    esac
+    valid_node_tag "$tag" || die "nodes.conf:$row · 节点标签无效: ${tag}"
     case "$protocol" in
       vless|vmess|trojan) ;;
-      *) die "不支持的节点协议: ${protocol}" ;;
+      *) die "nodes.conf:$row · 不支持的节点协议: ${protocol}" ;;
     esac
-    valid_path "$path" || die "传输路径格式错误: ${path}"
+    valid_path "$path" || die "nodes.conf:$row · 传输路径格式错误: ${path}"
     original_port="$port"
-    port="$(normalize_port "$port")" || die "节点端口错误: ${original_port}"
+    port="$(normalize_port "$port")" || die "nodes.conf:$row · 节点端口错误: ${original_port}"
     [[ "$port" == "$original_port" ]] || changed=1
-    ((10#$port != 10#$ORIGIN_PORT)) || die "节点端口与 Argo 回源端口冲突: ${port}"
-    ((10#$port != 10#$STATS_API_PORT)) || die "节点端口与流量统计 API 端口冲突: ${port}"
+    ((10#$port != 10#$ORIGIN_PORT)) || die "nodes.conf:$row · 节点端口与 Argo 回源端口冲突: ${port}"
+    ((10#$port != 10#$STATS_API_PORT)) || die "nodes.conf:$row · 节点端口与流量统计 API 端口冲突: ${port}"
     { [[ "$WARP_ENABLED" != "1" ]] || ((10#$port != 10#$WARP_PROXY_PORT)); } ||
-      die "节点端口与 WARP 代理端口冲突: ${port}"
+      die "nodes.conf:$row · 节点端口与 WARP 代理端口冲突: ${port}"
     [[ "$seen_tags" != *"|${tag}|"* && "$seen_paths" != *"|${path}|"* &&
-      "$seen_ports" != *"|${port}|"* ]] || die "节点标签, 路径或端口重复."
+      "$seen_ports" != *"|${port}|"* ]] || die "nodes.conf:$row · 节点标签, 路径或端口重复."
     seen_tags+="${tag}|"; seen_paths+="${path}|"; seen_ports+="${port}|"
-    is_direct_outbound "$socks" || valid_node_proxy "$socks" || die "节点代理格式无效."
-    canonical+="${tag}|${protocol}|${path}|${port}|${socks}"$'\n'
+    is_direct_outbound "$socks" || valid_node_proxy "$socks" || die "nodes.conf:$row · 节点代理格式无效."
+    canonical+="${tag}|${protocol}|${path}|${port}|${socks}|${mode}|${domains}|${sites}|${family}"$'\n'
   done <"$NODES_CONFIG"
   if ((changed)); then
     temp="$(mktemp "${NODES_CONFIG}.XXXXXX")"
@@ -2162,7 +2188,7 @@ download() {
 
 ensure_warp_geosite_files() {
   local category target url stage categories old_ifs="$IFS"
-  categories="$(warp_geosite_categories)" || return 1
+  if (($#)); then categories="$1"; else categories="$(warp_geosite_categories)" || return 1; fi
   [[ -n "$categories" ]] || return 0
   install -d -m 700 "$RULE_SET_DIR"
   IFS=','
@@ -2208,13 +2234,17 @@ install_dependencies() {
   DEBIAN_FRONTEND=noninteractive apt-get install -y curl ca-certificates nginx openssl tar unzip qrencode jq sqlite3 util-linux iproute2
 }
 
+confirm_warp_install() {
+  local answer
+  command -v warp-cli >/dev/null 2>&1 && return 0
+  read_input "确认安装 Cloudflare WARP 客户端? [y/N]: " answer || return 1
+  is_confirmed "$answer" || die "已取消安装 Cloudflare WARP 客户端."
+}
+
 install_cloudflare_warp() {
-  local mode="${1:-prompt}" answer codename key_file fingerprint
+  local mode="${1:-prompt}" codename key_file fingerprint
   command -v warp-cli >/dev/null 2>&1 && return
-  if [[ "$mode" != "auto" ]]; then
-    read_input "确认安装 Cloudflare WARP 客户端? [y/N]: " answer
-    is_confirmed "$answer" || die "已取消安装 Cloudflare WARP 客户端."
-  fi
+  [[ "$mode" == auto ]] || confirm_warp_install || return 1
   command -v apt-get >/dev/null 2>&1 ||
     die "无法自动安装: 当前系统没有 apt-get."
   detect_arch
@@ -2462,17 +2492,17 @@ local_cloudflared_version() {
 write_sing_box_config() (
   local config_target="${1:-$SING_BOX_CONFIG}" check_binary="${2:-${BIN_DIR}/sing-box}"
   local tag protocol path port socks first=1 values host proxy_port username password brutal_value multiplex_json category outbound_family direct_fields proxy_type
-  local policy family rule_domains rule_geosites categories match
+  local mode rule_domains rule_geosites family categories match
   ensure_project_layout || return 1
   ensure_nodes_config
-  validate_environment
-  validate_nodes_config
+  validate_environment || return 1
+  validate_nodes_config || return 1
   categories="$(warp_geosite_categories)" || return 1
-  ensure_warp_geosite_files || return 1
+  ensure_warp_geosite_files "$categories" || return 1
   detect_tcp_brutal
   if [[ "${OUTBOUND_IP_FAMILY:-auto}" == auto ]]; then detect_public_ips; fi
   outbound_family="$(effective_outbound_ip_family)" ||
-    die "无法通过 GeoJS 确认 IPv4 或 IPv6 公网出口, 未生成 Sing-box 配置."
+    die "未能验证公网出口, 未生成 Sing-box 配置."
   case "$outbound_family" in
     ipv4) direct_fields=',"inet4_bind_address":"0.0.0.0","domain_resolver":{"server":"local","strategy":"ipv4_only"}' ;;
     ipv6) direct_fields=',"inet6_bind_address":"::","domain_resolver":{"server":"local","strategy":"ipv6_only"}' ;;
@@ -2487,7 +2517,7 @@ write_sing_box_config() (
   SING_BOX_CONFIG="$(mktemp "${config_target}.XXXXXX")"
   trap 'rm -f -- "$SING_BOX_CONFIG"' EXIT
   printf '{"log":{"level":"info","timestamp":true},"dns":{"servers":[{"type":"local","tag":"local"}]},"inbounds":[\n' >"$SING_BOX_CONFIG"
-  while IFS='|' read -r tag protocol path port socks; do
+  while read_node tag protocol path port socks; do
     tag="$(json_escape "$tag")"
     ((first)) || printf ',\n' >>"$SING_BOX_CONFIG"; first=0
     printf '{"type":"%s","tag":"%s","listen":"127.0.0.1","listen_port":%s,' "$protocol" "$tag" "$port" >>"$SING_BOX_CONFIG"
@@ -2502,14 +2532,12 @@ write_sing_box_config() (
   printf '\n],"outbounds":[{"type":"direct","tag":"direct"%s}' "$direct_fields" >>"$SING_BOX_CONFIG"
   if [[ "$WARP_ENABLED" == "1" ]]; then
     valid_port "$WARP_PROXY_PORT" || die "WARP 本地代理端口无效."
-    WARP_DOMAINS="$(normalize_warp_domains "$WARP_DOMAINS")"
-    WARP_GEOSITES="$(normalize_warp_geosites "$WARP_GEOSITES")"
     printf ',{"type":"socks","tag":"warp","server":"127.0.0.1","server_port":%s,"version":"5"}' \
       "$WARP_PROXY_PORT" >>"$SING_BOX_CONFIG"
   fi
-  while IFS='|' read -r tag protocol path port socks; do
+  while read_node tag protocol path port socks; do
     tag="$(json_escape "$tag")"
-    [[ -n "$socks" ]] || continue
+    [[ -n "$socks" && "$socks" != direct ]] || continue
     if is_direct_outbound "$socks"; then
       case "$socks" in direct:ipv4) proxy_type=prefer_ipv4 ;; direct:ipv6) proxy_type=prefer_ipv6 ;; esac
       printf ',{"type":"direct","tag":"direct-%s","domain_resolver":{"server":"local","strategy":"%s"}}' "$tag" "$proxy_type" >>"$SING_BOX_CONFIG"
@@ -2526,11 +2554,14 @@ write_sing_box_config() (
   if [[ "$WARP_ENABLED" == "1" ]]; then
     printf '{"action":"sniff"}' >>"$SING_BOX_CONFIG"
     first=0
-    while IFS='|' read -r tag _ || [[ -n "$tag" ]]; do
-      policy="$(node_warp_rule "$tag")" || return 1
-      IFS=: read -r family rule_domains rule_geosites <<<"${policy:-$WARP_IP_FAMILY:$WARP_DOMAINS:$WARP_GEOSITES}"
+    while read_node tag _ _ _ _ mode rule_domains rule_geosites family; do
+      case "$mode" in
+        off) continue ;;
+        global) family="$WARP_IP_FAMILY"; rule_domains="$WARP_DOMAINS"; rule_geosites="$WARP_GEOSITES" ;;
+        custom) family="${family#warp:}" ;;
+      esac
       tag="$(json_escape "$tag")"
-      if [[ -n "$policy" && "$rule_domains" == all ]]; then
+      if [[ "$mode" == custom && "$rule_domains" == all ]]; then
         printf ',{"inbound":["%s"],"action":"resolve","server":"local","strategy":"%s_only"},{"inbound":["%s"],"action":"route","outbound":"warp"}' \
           "$tag" "$family" "$tag" >>"$SING_BOX_CONFIG"
         continue
@@ -2547,9 +2578,9 @@ write_sing_box_config() (
       fi
     done <"$NODES_CONFIG"
   fi
-  while IFS='|' read -r tag protocol path port socks; do
+  while read_node tag protocol path port socks; do
     tag="$(json_escape "$tag")"
-    [[ -n "$socks" ]] || continue
+    [[ -n "$socks" && "$socks" != direct ]] || continue
     ((first)) || printf ',' >>"$SING_BOX_CONFIG"; first=0
     if [[ "$socks" == http://* ]]; then
       printf '{"inbound":["%s"],"network":"udp","action":"reject"},' "$tag" >>"$SING_BOX_CONFIG"
@@ -3243,7 +3274,7 @@ server {
     proxy_send_timeout 1h;
 
 EOF
-  while IFS='|' read -r tag protocol path port socks; do
+  while read_node tag protocol path port socks; do
     cat >>"$staged" <<EOF || return 1
     location = ${path} {
         if (\$ags_ws_connection = "") { return 404; }
@@ -3313,8 +3344,20 @@ EOF
   nginx -t
 )
 
+write_unit_file() (
+  local target="$1" candidate
+  candidate="$(mktemp "${target}.XXXXXX")" || return 1
+  trap 'rm -f -- "$candidate"' EXIT
+  cat >"$candidate" || return 1
+  if cmp -s -- "$candidate" "$target"; then
+    chmod 600 "$target"
+  else
+    chmod 600 "$candidate" && mv -f -- "$candidate" "$target"
+  fi
+)
+
 write_services() {
-  cat >"/etc/systemd/system/${CORE_SERVICE}.service" <<EOF
+  write_unit_file "/etc/systemd/system/${CORE_SERVICE}.service" <<EOF || return 1
 [Unit]
 Description=Argo-Singbox Sing-box core
 After=network-online.target
@@ -3335,9 +3378,8 @@ NoNewPrivileges=true
 [Install]
 WantedBy=multi-user.target
 EOF
-  chmod 600 "/etc/systemd/system/${CORE_SERVICE}.service"
 
-  cat >"/etc/systemd/system/${ARGO_SERVICE}.service" <<EOF
+  write_unit_file "/etc/systemd/system/${ARGO_SERVICE}.service" <<EOF || return 1
 [Unit]
 Description=Argo-Singbox Cloudflare 固定隧道
 After=network-online.target nginx.service
@@ -3353,9 +3395,8 @@ NoNewPrivileges=true
 [Install]
 WantedBy=multi-user.target
 EOF
-  chmod 600 "/etc/systemd/system/${ARGO_SERVICE}.service"
 
-  cat >"/etc/systemd/system/${TRAFFIC_SERVICE}.service" <<EOF
+  write_unit_file "/etc/systemd/system/${TRAFFIC_SERVICE}.service" <<EOF || return 1
 [Unit]
 Description=Argo-Singbox 流量统计采集
 After=${CORE_SERVICE}.service
@@ -3366,9 +3407,8 @@ User=root
 ExecStart=-${LOCAL_SCRIPT} --traffic-collect
 NoNewPrivileges=true
 EOF
-  chmod 600 "/etc/systemd/system/${TRAFFIC_SERVICE}.service"
 
-  cat >"/etc/systemd/system/${TRAFFIC_TIMER}.timer" <<EOF
+  write_unit_file "/etc/systemd/system/${TRAFFIC_TIMER}.timer" <<EOF || return 1
 [Unit]
 Description=Argo-Singbox 流量统计定时器
 
@@ -3381,7 +3421,6 @@ Unit=${TRAFFIC_SERVICE}.service
 [Install]
 WantedBy=timers.target
 EOF
-  chmod 600 "/etc/systemd/system/${TRAFFIC_TIMER}.timer"
 }
 
 ensure_traffic_database() {
@@ -3717,7 +3756,7 @@ generate_nodes() {
   fi
   sing_box_early_data=',"max_early_data":2560,"early_data_header_name":"Sec-WebSocket-Protocol"'
   : >"$NODES_FILE"
-  while IFS='|' read -r tag protocol path port socks; do
+  while read_node tag protocol path port socks; do
     encoded_path="%2F${path#/}"
     encoded_tag="$(uri_encode "$tag")"
     safe_tag="$(json_escape "$tag")"
@@ -3739,7 +3778,7 @@ generate_nodes() {
   base64 -w 0 "$NODES_FILE" >"$SUB_BASE64_FILE" || return 1
   generate_subscription_qr || return 1
   printf 'proxies:\n' >"$SUB_CLASH_FILE"
-  while IFS='|' read -r tag protocol path port socks; do
+  while read_node tag protocol path port socks; do
     safe_tag="$(json_escape "$tag")"
     node_udp=true; node_clash_multiplex="$clash_multiplex"
     if [[ "$socks" == http://* ]]; then
@@ -3756,14 +3795,14 @@ generate_nodes() {
     esac
   done <"$NODES_CONFIG" >>"$SUB_CLASH_FILE"
   printf 'proxy-groups:\n  - name: PROXY\n    type: select\n    proxies:\n' >>"$SUB_CLASH_FILE"
-  while IFS='|' read -r tag protocol path port socks; do
+  while read_node tag protocol path port socks; do
     printf '      - "%s"\n' "$(json_escape "$tag")"
   done <"$NODES_CONFIG" >>"$SUB_CLASH_FILE"
   printf 'rules:\n  - MATCH,PROXY\n' >>"$SUB_CLASH_FILE"
 
   printf '{"outbounds":[' >"$SUB_SING_BOX_FILE"
   first=1
-  while IFS='|' read -r tag protocol path port socks; do
+  while read_node tag protocol path port socks; do
     safe_tag="$(json_escape "$tag")"
     node_network=""
     [[ "$socks" != http://* ]] || node_network=',"network":"tcp"'
@@ -3849,9 +3888,14 @@ core_listeners_ready() {
   local pid ports
   pid="$(systemctl show "$CORE_SERVICE" -p MainPID --value 2>/dev/null)" || return 1
   [[ "$pid" =~ ^[1-9][0-9]*$ && -s "$NODES_CONFIG" ]] || return 1
-  ports="$(awk -F'|' '{print $4+0}' "$NODES_CONFIG")" || return 1
+  if [[ -n "${rollback_ports:-}" ]]; then
+    ports="$rollback_ports"
+  else
+    ports="$(awk -F'|' '{print $4+0}' "$NODES_CONFIG")" || return 1
+    ports="$((10#$STATS_API_PORT))"$'\n'"$ports"
+  fi
   # A Type=simple service can become active before it opens its listeners.
-  ss -Hltnp | awk -v pid="pid=${pid}," -v ports="$((10#$STATS_API_PORT))"$'\n'"$ports" '
+  ss -Hltnp | awk -v pid="pid=${pid}," -v ports="$ports" '
     BEGIN { split(ports, lines, "\n"); for (i in lines) remaining[lines[i]]=1 }
     index($0,pid) { count=split($4,address,":"); delete remaining[address[count]] }
     END { exit(length(remaining) != 0) }
@@ -3956,7 +4000,7 @@ health_check() {
     else green "端口检测: 本地端口监听正常."; fi
   fi
 
-  while IFS='|' read -r tag protocol path port socks; do
+  while read_node tag protocol path port socks; do
     curl_status=0
     public_headers="$(curl -sS --noproxy '*' --http1.1 --connect-timeout 5 --max-time 8 -D - -o /dev/null \
       --connect-to "${ARGO_DOMAIN}:${SERVER_PORT}:${SERVER}:${SERVER_PORT}" \
@@ -4311,6 +4355,7 @@ restore_config_snapshot() {
   while IFS='|' read -r file mode; do
     name="${file##*/}"
     if [[ -f "$snapshot/$name" ]]; then
+      if [[ "$file" == /etc/systemd/system/* ]] && cmp -s -- "$snapshot/$name" "$file"; then continue; fi
       install -m "$mode" "$snapshot/$name" "$file" || failed=1
     else
       rm -f -- "$file" || failed=1
@@ -4319,19 +4364,63 @@ restore_config_snapshot() {
   return "$failed"
 }
 
+config_maintenance() {
+  local file
+  ui_page "${PROJECT_NAME} · 配置维护" main
+  menu_item 1 "重载配置"
+  menu_item 2 "导入配置"
+  menu_item 0 "退出脚本"
+  ui_line
+  read_choice "请选择: "
+  case "$REPLY" in
+    1) reapply_config ;;
+    2)
+      ui_page "${PROJECT_NAME} · 配置导入" none
+      read_input "配置文件绝对路径: " file
+      [[ -n "$file" ]] || die "配置文件路径不能为空."
+      [[ "$file" == /* ]] || die "配置文件必须使用绝对路径."
+      import_configuration "$file"
+      ;;
+    0) exit 0 ;;
+    *) die "无效选项: ${REPLY}(请输入 0, 1 或 2)" ;;
+  esac
+}
+
+reapply_config() {
+  local manual_apply=1 previous_ports_list previous_core_ports old_proxy
+  require_root
+  [[ -f "$ENV_FILE" && -f "$NODES_CONFIG" && -s "$SING_BOX_CONFIG" && -s "$NGINX_CONFIG" ]] ||
+    die "${PROJECT_NAME} 尚未安装."
+  load_env || return 1
+  validate_environment || return 1
+  validate_nodes_config || return 1
+  # Manual edits are candidates. Only generated files describe prior listeners.
+  previous_ports_list="$(jq -er '.inbounds[].listen_port, (.experimental.clash_api.external_controller | split(":")[-1])' "$SING_BOX_CONFIG")" || return 1
+  previous_core_ports="$previous_ports_list"
+  previous_ports_list+=$'\n'"$(sed -nE 's/^ +listen 127\.0\.0\.1:([0-9]+);.*/\1/p' "$NGINX_CONFIG")"
+  old_proxy="$(jq -r '.outbounds[] | select(.tag == "warp") | .server_port' "$SING_BOX_CONFIG")" || return 1
+  begin_config_change
+  apply_runtime_config "配置已生效" auto
+}
+
 check_changed_listeners() {
   local snapshot="$1" port previous current listeners
   local -A previous_ports=()
   [[ "$WARP_ENABLED" != 1 ]] || check_warp_proxy_port || return 1
-  previous="$(
-    ENV_FILE="$snapshot/${ENV_FILE##*/}"
-    load_env
-    printf '%s\n' "$ORIGIN_PORT" "$STATS_API_PORT"
-    if [[ -f "$snapshot/${NODES_CONFIG##*/}" ]]; then
-      awk -F'|' '{print $4+0}' "$snapshot/${NODES_CONFIG##*/}"
-    fi
-  )" || return 1
+  if [[ "${manual_apply:-0}" == 1 ]]; then
+    previous="$previous_ports_list"
+  else
+    previous="$(
+      ENV_FILE="$snapshot/${ENV_FILE##*/}"
+      load_env
+      printf '%s\n' "$ORIGIN_PORT" "$STATS_API_PORT"
+      if [[ -f "$snapshot/${NODES_CONFIG##*/}" ]]; then
+        awk -F'|' '{print $4+0}' "$snapshot/${NODES_CONFIG##*/}"
+      fi
+    )" || return 1
+  fi
   while IFS= read -r port; do
+    [[ -z "$port" ]] || valid_port "$port" || return 1
     [[ -z "$port" ]] || previous_ports["$((10#$port))"]=1
   done <<<"$previous"
   current="$(awk -F'|' '{print $4+0}' "$NODES_CONFIG")" || return 1
@@ -4354,7 +4443,9 @@ apply_runtime_config() {
   [[ -n "$snapshot" && -d "$snapshot" ]] || die "缺少配置事务快照."
   [[ "${UI_AFTER_INPUT:-0}" != 1 ]] || after_menu_selection
   info "应用配置"
-  if [[ -n "$warp_mode" ]]; then
+  if [[ "${manual_apply:-0}" == 1 ]]; then
+    old_warp_port="$old_proxy"
+  elif [[ -n "$warp_mode" ]]; then
     old_warp_port="$(
       ENV_FILE="$snapshot/${ENV_FILE##*/}"
       load_env
@@ -4405,7 +4496,11 @@ apply_runtime_config() {
     green "$success_message"
     return 0
   fi
-  red "配置验证失败 · 正在恢复修改前配置"
+  if [[ "${manual_apply:-0}" == 1 ]]; then
+    red "配置验证失败 · 正在恢复运行文件"
+  else
+    red "配置验证失败 · 正在恢复修改前配置"
+  fi
   if ((${#restarted[@]})); then report_runtime_config_failure "${restarted[@]}"; fi
   if ! restore_config_snapshot "$snapshot"; then
     unset CONFIG_SNAPSHOT
@@ -4413,7 +4508,11 @@ apply_runtime_config() {
   fi
   cleanup_config_snapshot
   unset CONFIG_SNAPSHOT
-  load_env
+  if [[ "${manual_apply:-0}" == 1 ]]; then
+    local rollback_ports="$previous_core_ports"
+  else
+    load_env
+  fi
   if ((warp_touched)) && [[ -n "$old_warp_port" ]]; then
     (WARP_ENABLED=1 WARP_PROXY_PORT="$old_warp_port"; configure_warp_proxy auto) || restore_failed=1
   fi
@@ -4426,6 +4525,7 @@ apply_runtime_config() {
   if ((restore_failed)); then
     die "已恢复原配置, 服务未能恢复运行."
   fi
+  [[ "${manual_apply:-0}" != 1 ]] || die "配置未生效 · 已恢复运行文件, 请检查手动修改."
   die "配置未生效 · 已恢复修改前配置"
 }
 
@@ -4442,12 +4542,12 @@ import_configuration() {
 }
 
 list_node_profiles() {
-  local tag protocol path port socks direct_ip outbound
-  local tag_width=13 protocol_width=8 path_width=14 width tag_rule path_rule policy outbound_width=18 outbound_rule index=0
+  local tag protocol path port socks direct_ip outbound mode
+  local tag_width=13 protocol_width=8 path_width=14 width tag_rule path_rule outbound_width=18 outbound_rule index=0
   local -a outbounds=()
   detect_public_ips
   direct_ip="$(public_node_egress_ip)"
-  while IFS='|' read -r tag protocol path port socks; do
+  while read_node tag protocol path port socks; do
     width="$(display_width "$tag")"; ((width <= tag_width)) || tag_width="$width"
     width="$(display_width "$path")"; ((width <= path_width)) || path_width="$width"
     outbound="$(node_outbound_value "$socks" "$direct_ip")"
@@ -4463,17 +4563,35 @@ list_node_profiles() {
   printf -v tag_rule '%*s' "$tag_width" ''
   printf -v path_rule '%*s' "$path_width" ''
   printf -v outbound_rule '%*s' "$outbound_width" ''
-  printf '%s%s  --------  %s  -----  %s  ----%s\n' "$C_DIM" "${tag_rule// /-}" "${path_rule// /-}" "${outbound_rule// /-}" "$C_RESET"
-  while IFS='|' read -r tag protocol path port socks; do
+  printf '%s%s  --------  %s  -----  %s  ------%s\n' "$C_DIM" "${tag_rule// /-}" "${path_rule// /-}" "${outbound_rule// /-}" "$C_RESET"
+  while read_node tag protocol path port socks mode; do
     printf '%s' "$C_BRIGHT_WHITE"; pad_right "$tag" "$tag_width"; printf '%s  %s' "$C_RESET" "$C_BRIGHT_BLUE"
     pad_right "$(protocol_label "$protocol")" "$protocol_width"; printf '%s  %s' "$C_RESET" "$C_BRIGHT_WHITE"; pad_right "$path" "$path_width"
     printf '%s  %s' "$C_RESET" "$C_BRIGHT_MAGENTA"; pad_right "$port" 5; printf '%s  %s' "$C_RESET" "$C_BRIGHT_MAGENTA"
     pad_right "${outbounds[index]}" "$outbound_width"
     index=$((index + 1))
-    policy="$(node_warp_rule "$tag")" || return 1
-    if [[ -n "$policy" ]]; then policy="独立"; else policy="全局"; fi
-    printf '%s  %s\n' "$C_RESET" "$(ui_text "$policy")"
+    printf '%s  %s\n' "$C_RESET" "${mode^}"
   done <"$NODES_CONFIG"
+}
+
+# An empty old tag appends a row. An empty replacement removes it.
+write_node_change() {
+  local wanted="$1" replacement="$2" candidate
+  candidate="$(mktemp "${NODES_CONFIG}.XXXXXX")" || return 1
+  if ! NODE_WANTED="$wanted" NODE_ROW="$replacement" awk -F'|' '
+    BEGIN { wanted=ENVIRON["NODE_WANTED"]; row=ENVIRON["NODE_ROW"] }
+    ("x" $1) == ("x" wanted) { found=1; if (length(row)) print row; next }
+    { print }
+    END { if (!length(wanted)) print row; else if (!found) exit 1 }
+  ' "$NODES_CONFIG" >"$candidate" || ! (NODES_CONFIG="$candidate"; validate_nodes_config); then
+    rm -f -- "$candidate"
+    return 1
+  fi
+  begin_config_change
+  if ! mv -f -- "$candidate" "$NODES_CONFIG"; then
+    rm -f -- "$candidate"
+    die "无法写入节点配置."
+  fi
 }
 
 add_node_profile() {
@@ -4504,14 +4622,13 @@ add_node_profile() {
   menu_hint "[HTTP] http://user:pass@host:port"
   menu_hint "[SOCKS5] socks5://user:pass@host:port"
   read_input "节点代理 [默认直连]: " socks
+  [[ "${socks,,}" != direct ]] || socks=""
   is_direct_outbound "$socks" || valid_node_proxy "$socks" || die "节点代理无效 · 使用 http://user:pass@host:port 或 socks5://user:pass@host:port, 或留空使用 direct"
   if is_direct_outbound "$socks"; then
     select_node_egress "$socks" || return 0
     socks="$NODE_EGRESS"
   fi
-  begin_config_change
-  printf '%s|%s|%s|%s|%s\n' "$tag" "$protocol" "$path" "$port" "$socks" >>"$NODES_CONFIG"
-  validate_nodes_config
+  write_node_change "" "$tag|$protocol|$path|$port|$socks|global|||" || return 1
   apply_runtime_config "节点已添加: ${tag}"
 }
 
@@ -4548,7 +4665,7 @@ change_origin_port() {
 }
 
 delete_node_profile() {
-  local tag temp answer
+  local tag answer
   brand "${PROJECT_NAME} · 删除节点" default
   validate_environment
   validate_nodes_config
@@ -4559,17 +4676,13 @@ delete_node_profile() {
   AGS_WANTED="$tag" awk -F'|' 'BEGIN {wanted=ENVIRON["AGS_WANTED"]} $1 == wanted {found=1} END {exit !found}' "$NODES_CONFIG" || die "未找到节点: ${tag}"
   read_input "确认删除节点 ${tag}? [y/N]: " answer
   is_confirmed "$answer" || { yellow "已取消删除 · 配置未变更"; return 0; }
-  begin_config_change
-  set_node_warp_rule "$tag" "" || return 1
-  temp="$(mktemp)"
-  AGS_WANTED="$tag" awk -F'|' 'BEGIN {wanted=ENVIRON["AGS_WANTED"]} $1 != wanted' "$NODES_CONFIG" >"$temp"
-  install -m 600 "$temp" "$NODES_CONFIG"
-  rm -f "$temp"
+  write_node_change "$tag" "" || return 1
   apply_runtime_config "节点已删除: ${tag}"
 }
 
 edit_node_profile() {
-  local wanted tag protocol path port socks new_tag new_protocol new_path new_port new_socks temp
+  local mode domains sites family
+  local wanted tag protocol path port socks new_tag new_protocol new_path new_port new_socks
   brand "${PROJECT_NAME} · 修改节点" default
   validate_environment
   validate_nodes_config
@@ -4577,7 +4690,7 @@ edit_node_profile() {
   section "选择节点"
   tag=""
   read_input "节点标签: " wanted
-  while IFS='|' read -r tag protocol path port socks; do
+  while read_node tag protocol path port socks mode domains sites family; do
     [[ "$tag" == "$wanted" ]] && break
   done <"$NODES_CONFIG"
   [[ "${tag:-}" == "$wanted" ]] || die "未找到节点: ${wanted}"
@@ -4607,28 +4720,21 @@ edit_node_profile() {
   port="$new_port"
   menu_hint "[HTTP] http://user:pass@host:port"
   menu_hint "[SOCKS5] socks5://user:pass@host:port"
-  menu_hint "- 恢复直连"
-  read_input "节点代理 [$([[ -n "$socks" ]] && printf '已配置' || printf '默认直连')]: " new_socks
-  [[ "$new_socks" == "-" ]] && new_socks="" || new_socks="${new_socks:-$socks}"
-  is_direct_outbound "$new_socks" || valid_node_proxy "$new_socks" || die "节点代理无效 · 使用 http://user:pass@host:port 或 socks5://user:pass@host:port, 或输入 - 使用 direct"
+  menu_hint "Direct · 恢复直连"
+  local proxy_type=Direct
+  case "$socks" in
+    http://*) proxy_type=HTTP ;;
+    socks5://*) proxy_type=SOCKS5 ;;
+  esac
+  read_input "节点代理 [已配置 $proxy_type]: " new_socks
+  [[ "${new_socks,,}" == direct ]] && new_socks="" || new_socks="${new_socks:-$socks}"
+  is_direct_outbound "$new_socks" || valid_node_proxy "$new_socks" || die "节点代理无效 · 使用 http://user:pass@host:port 或 socks5://user:pass@host:port, 或输入 Direct"
   if is_direct_outbound "$new_socks"; then
     select_node_egress "$new_socks" || return 0
     new_socks="$NODE_EGRESS"
   fi
   socks="$new_socks"
-  begin_config_change
-  if [[ "$wanted" != "$tag" ]]; then
-    local policy
-    policy="$(node_warp_rule "$wanted")" || return 1
-    set_node_warp_rule "$wanted" "" || return 1
-    set_node_warp_rule "$tag" "$policy" || return 1
-  fi
-  temp="$(mktemp)"
-  AGS_WANTED="$wanted" AGS_TAG="$tag" awk -F'|' -v OFS='|' -v protocol="$protocol" \
-    -v path="$path" -v port="$port" -v socks="$socks" \
-    'BEGIN {wanted=ENVIRON["AGS_WANTED"]; tag=ENVIRON["AGS_TAG"]} $1 == wanted {$1=tag; $2=protocol; $3=path; $4=port; $5=socks} {print}' "$NODES_CONFIG" >"$temp"
-  install -m 600 "$temp" "$NODES_CONFIG"; rm -f "$temp"
-  validate_nodes_config
+  write_node_change "$wanted" "$tag|$protocol|$path|$port|$socks|$mode|$domains|$sites|$family" || return 1
   apply_runtime_config "节点已修改: ${tag}"
 }
 
@@ -4638,7 +4744,6 @@ is_warp_keyword() {
 
 edit_warp_rules() {
   local name title label add_prompt delete_prompt normalizer missing empty input normalized current result rule
-  local node_tag="${3:-}" node_domains="${4:-}"
   local -a rules
   case "$1" in
     domains)
@@ -4657,11 +4762,7 @@ edit_warp_rules() {
   [[ "$WARP_ENABLED" == 1 ]] || die "请先启用 WARP 分流."
   local -n configured="$2"
   current="$("$normalizer" "$configured")" || return 1
-  if [[ -n "$node_tag" ]]; then
-    brand "$title" default "$node_tag"
-  else
-    brand "${PROJECT_NAME} · $title" default
-  fi
+  brand "${PROJECT_NAME} · $title" default
   subsection "当前规则"
   key_value "$name" "${current:-无}"
   section "规则操作"
@@ -4673,20 +4774,9 @@ edit_warp_rules() {
   case "$REPLY" in
     1)
       if [[ "$1" == geosites ]]; then
-        [[ "$node_domains" != all ]] || die "请先从域名规则删除 all."
         menu_hint_link "geosite url" "https://github.com/SagerNet/sing-geosite/tree/rule-set"
-      elif [[ -n "$node_tag" ]]; then
-        menu_hint "All 匹配全部目标网站，None 取消."
       fi
       read_input "$add_prompt" input || return 1
-      if [[ -n "$node_tag" && "$1" == domains ]]; then
-        if is_warp_keyword "$input" all; then configured=all; return 0; fi
-        if is_warp_keyword "$input" none; then
-          if [[ "$current" == all ]]; then configured=""; fi
-          return 0
-        fi
-        [[ "$node_domains" != all ]] || die "请先从域名规则删除 all."
-      fi
       normalized="$("$normalizer" "$input")" || return 1
       [[ -n "$normalized" ]] || die "$empty"
       result="$("$normalizer" "${current},${normalized}")" || return 1
@@ -4694,9 +4784,6 @@ edit_warp_rules() {
     2)
       [[ -n "$current" ]] || die "$missing"
       read_input "$delete_prompt" input || return 1
-      if [[ -n "$node_tag" && "$1" == domains && "$current" == all ]] && is_warp_keyword "$input" none; then
-        input=all
-      fi
       normalized="$("$normalizer" "$input")" || return 1
       [[ -n "$normalized" ]] || die "${label}不能为空."
       [[ "$normalized" != *,* ]] || die "每次只能删除一个${label}."
@@ -4726,6 +4813,7 @@ configure_warp_rules() {
 select_warp_egress() {
   local -n selected_family="$1"
   if [[ -n "${2:-}" ]]; then
+    after_menu_selection
     brand "WARP 出口" default "$2"
   else
     brand "${PROJECT_NAME} · WARP 出口" default
@@ -4781,78 +4869,100 @@ configure_client_fingerprint() {
 read_warp_egress() {
   local -n configured_family="$1"
   local input
-  read_input "WARP 出口 [warp-IPv4 / warp-IPv6; 默认 warp-IPv4]: " input || return 1
+  read_input "WARP 出口 [warp-IPv4 / warp-IPv6; 默认 warp-${WARP_IP_FAMILY/ipv/IPv}]: " input || return 1
   case "${input,,}" in
-    ""|warp-ipv4) configured_family=ipv4 ;;
+    "") configured_family="$WARP_IP_FAMILY" ;;
+    warp-ipv4) configured_family=ipv4 ;;
     warp-ipv6) configured_family=ipv6 ;;
     *) die "WARP 出口选项无效." ;;
   esac
 }
 
-configure_node_warp() {
-  local tag policy updated="" family domains geosites input choice
-  [[ "$WARP_ENABLED" == 1 ]] || die "请先启用 WARP 分流."
-  brand "${PROJECT_NAME} · 节点 WARP 设置" default
-  validate_nodes_config || return 1
-  list_node_profiles || return 1
-  section "选择节点"
-  read_input "节点标签: " tag || return 0
-  [[ -n "$tag" ]] || return 0
-  ARGO_NODE_TAG="$tag" awk -F'|' '$1 == ENVIRON["ARGO_NODE_TAG"] {found=1} END {exit !found}' "$NODES_CONFIG" ||
-    die "未找到节点: ${tag}"
-  policy="$(node_warp_rule "$tag")" || return 1
-  after_menu_selection
-  brand "WARP 配置" default "$tag"
-  if [[ -z "$policy" ]]; then
-    section "设置独立规则"
-    menu_hint "逗号分隔"
-    menu_hint "All 匹配全部目标网站，None 取消."
-    read_input "域名规则 [默认]: " input || return 0
-    domains="$input"
-    if is_warp_keyword "$domains" all; then domains=all
-    elif is_warp_keyword "$domains" none; then domains=""; fi
-    menu_hint "逗号分隔"
-    menu_hint_link "geosite url" "https://github.com/SagerNet/sing-geosite/tree/rule-set"
-    read_input "geosite 规则 [默认]: " input || return 0
-    geosites="$input"
-    read_warp_egress family || return 0
-    updated="$(normalize_node_warp_rule "$family" "$domains" "$geosites")" || return 1
-  else
-    IFS=: read -r family domains geosites <<<"$policy"
-    subsection "当前配置"
-    field_label "节点标签"
-    field_text "$tag" "$C_BRIGHT_WHITE"
-    key_value "WARP 状态" "独立"
-    key_value "域名规则" "${domains:-无}"
-    key_value "geosite 规则" "${geosites:-无}"
-    key_value "WARP 出口" "warp-${family/ipv/IPv}"
-    section "分流规则"
-    menu_item 1 "域名规则"
-    menu_item 2 "geosite 规则"
-    menu_item 3 "WARP 出口"
-    menu_item 4 "恢复全局设置"
-    menu_item 0 "退出脚本"
-    ui_line
-    read_choice "请选择: "; choice="$REPLY"
-    case "$choice" in
-      1)
-        edit_warp_rules domains domains "$tag" "$domains" || return 1
-        [[ "$domains" != all ]] || geosites=""
-        ;;
-      2) edit_warp_rules geosites geosites "$tag" "$domains" || return 1 ;;
-      3) select_warp_egress family "$tag" || return 1 ;;
-      4) ;;
-      0) exit 0 ;;
-      *) die "无效选项: ${choice:-空}(请输入 0 到 4)" ;;
-    esac
-    if [[ "$choice" != 4 ]]; then
-      updated="$(normalize_node_warp_rule "$family" "$domains" "$geosites")" || return 1
+edit_node_rules() {
+  local normalize="$1" current="$2" input="$3" item rule
+  local -a edits
+  IFS=',' read -ra edits <<<"$input"
+  for item in "${edits[@]}"; do
+    item="${item//[[:space:]]/}"
+    [[ -n "$item" ]] || continue
+    rule="$("$normalize" "${item#[+-]}")" || return 1
+    [[ -n "$rule" ]] || return 1
+    if [[ "$item" == -* ]]; then
+      current=",$current,"
+      current="${current/,$rule,/,}"
+      current="${current#,}"
+      current="${current%,}"
+    elif [[ ",$current," != *",$rule,"* ]]; then
+      current+="${current:+,}$rule"
     fi
-    [[ "$updated" != "$policy" ]] || return 0
-  fi
-  begin_config_change
-  set_node_warp_rule "$tag" "$updated" || return 1
-  apply_runtime_config
+  done
+  printf '%s\n' "$current"
+}
+
+edit_node_warp() {
+  local wanted tag protocol path port socks mode domains sites family node_policy
+  [[ "$WARP_ENABLED" == 1 ]] || die "请先启用 WARP 分流."
+  brand "${PROJECT_NAME} · 节点 WARP" default
+  validate_environment
+  validate_nodes_config
+  list_node_profiles
+  section "选择节点"
+  read_input "节点标签: " wanted
+  [[ -n "$wanted" ]] || die "节点标签不能为空."
+  while read_node tag protocol path port socks mode domains sites family <&3; do
+    [[ "$tag" == "$wanted" ]] || continue
+    subsection "当前配置"
+    key_value "WARP 分流" "${mode^}"
+    if [[ "$mode" == custom ]]; then
+      key_value "域名规则" "${domains:-无}"
+      key_value "geosite 规则" "${sites:-无}"
+      key_value "WARP 出口" "${family/warp:ipv/warp-IPv}"
+    fi
+    select_node_warp "$family" "$domains" "$sites" "$mode" || return 0
+    [[ "$node_policy" != "$mode|$domains|$sites|$family" ]] || return 0
+    write_node_change "$wanted" "$tag|$protocol|$path|$port|$socks|$node_policy" || return 1
+    apply_runtime_config "节点已修改: ${tag}"
+    return
+  done 3<"$NODES_CONFIG"
+  die "未找到节点: ${wanted}"
+}
+
+select_node_warp() {
+  local family="${1:-}" domains="${2:-}" sites="${3:-}" mode="${4:-global}" choice input
+  section "WARP 分流"
+  menu_hint "Global · 跟随全局"
+  menu_hint "Custom · 独立设置"
+  menu_hint "Off    · 跳过 WARP"
+  read_input "分流模式 [${mode^}]: " choice || return 1
+  choice="${choice:-$mode}"
+  case "${choice,,}" in
+    global) node_policy="global|||" ;;
+    custom)
+      family="${family#warp:}"
+      family="${family:-ipv4}"
+      menu_hint "逗号分隔, + 添加, - 删除, 省略符号则添加."
+      menu_hint "All 匹配全部目标, None 清空当前项."
+      read_input "域名规则 [${domains:-无}]: " input || return 1
+      if is_warp_keyword "$input" all; then domains=all; sites=""
+      elif is_warp_keyword "$input" none; then domains=""
+      else domains="$(edit_node_rules normalize_warp_domains "$domains" "$input")" || die "节点 WARP 配置无效."; fi
+      if [[ "$domains" != all ]]; then
+        menu_hint "geosite · https://xtls.github.io/en/tools/geofileviewer.html"
+        read_input "geosite 规则 [${sites:-无}]: " input || return 1
+        if is_warp_keyword "$input" none; then sites=""
+        else sites="$(edit_node_rules normalize_warp_geosites "$sites" "$input")" || die "节点 WARP 配置无效."; fi
+      fi
+      read_input "WARP 出口 [warp-IPv4 / warp-IPv6; 默认 warp-IP${family#ip}]: " input || return 1
+      case "${input,,}" in
+        "") ;;
+        warp-ipv4|warp-ipv6) family="${input,,}"; family="${family#warp-}" ;;
+        *) die "WARP 出口选项无效." ;;
+      esac
+      node_policy="$(normalize_node_warp_rule "$family" "$domains" "$sites")" || die "节点 WARP 配置无效."
+      ;;
+    off) node_policy="off|||" ;;
+    *) die "分流模式无效." ;;
+  esac
 }
 
 configure_warp() {
@@ -4872,7 +4982,6 @@ configure_warp() {
   menu_item 4 "geosite 规则"
   section "出口选择"
   menu_item 5 "WARP 出口"
-  menu_item 6 "节点 WARP 设置"
   menu_item 0 "退出脚本"
   ui_line
   read_choice "请选择: "; choice="$REPLY"
@@ -4899,30 +5008,29 @@ configure_warp() {
         read_input "域名规则 [默认]: " targets
         targets="${targets:-$WARP_DOMAINS}"
         targets="$(normalize_warp_domains "$targets")"
-        menu_hint "逗号分隔"
         menu_hint_link "geosite url" "https://github.com/SagerNet/sing-geosite/tree/rule-set"
         read_input "geosite 规则 [默认]: " geosites
         geosites="$(normalize_warp_geosites "${geosites:-$WARP_GEOSITES}")"
         read_warp_egress family || return 0
+        confirm_warp_install || return 1
         begin_config_change
         WARP_ENABLED=1; WARP_PROXY_PORT="$port"; WARP_DOMAINS="$targets"; WARP_GEOSITES="$geosites"
         WARP_IP_FAMILY="$family"
-        apply_runtime_config "配置已生效" prompt
+        apply_runtime_config "配置已生效" auto
         ;;
       2)
         [[ "$WARP_ENABLED" == 1 ]] || die "请先启用 WARP 分流."
         read_input "确认停用 WARP 分流? [y/N]: " answer
         is_confirmed "$answer" || { yellow "已取消修改 · 配置未变更"; return 0; }
         begin_config_change
-        WARP_ENABLED=0; WARP_DOMAINS=""; WARP_GEOSITES=""
+        WARP_ENABLED=0
         apply_runtime_config "WARP 分流已停用"
         ;;
       3) configure_warp_rules domains WARP_DOMAINS ;;
       4) configure_warp_rules geosites WARP_GEOSITES ;;
       5) configure_warp_egress ;;
-      6) configure_node_warp ;;
       0) exit 0 ;;
-      *) die "无效选项: ${choice:-空}(请输入 0 到 6)" ;;
+      *) die "无效选项: ${choice:-空}(请输入 0 到 5)" ;;
   esac
 }
 
@@ -5135,7 +5243,7 @@ configure_node_egress() {
     state_value "可用落地 IP" "仅检测到 IPv6 · 自动使用 IPv6"
     [[ "$old_family" == ipv4 ]] && yellow "IPv4 出口不可用 · 已改用 IPv6 直连"
   else
-    state_value "公网出口" "GeoJS 查询失败 · 无法确认 IPv4/IPv6"
+    state_value "公网出口" "公网 IP 查询失败 · 无法确认 IPv4/IPv6"
     menu_hint "探测未成功, 配置未变更."
     return 0
   fi
@@ -5148,7 +5256,7 @@ configure_node_egress() {
 
 
 manage_config() {
-  local choice value endpoint file
+  local choice value endpoint
   require_root
   load_env
   [[ -f "$ENV_FILE" ]] || die "${PROJECT_NAME} 尚未安装."
@@ -5164,12 +5272,11 @@ manage_config() {
   menu_item 6 "添加节点"
   menu_item 7 "修改节点"
   menu_item 8 "删除节点"
+  menu_item 9 "节点 WARP"
   section "路由分流"
-  menu_item 9 "WARP 分流"
+  menu_item 10 "WARP 分流"
   section "传输优化"
-  menu_item 10 "h2mux / TCP Brutal"
-  section "配置维护"
-  menu_item 11 "配置导入"
+  menu_item 11 "h2mux / TCP Brutal"
   section "网络出站"
   menu_item 12 "节点落地 IP"
   menu_item 13 "客户端指纹"
@@ -5216,17 +5323,13 @@ manage_config() {
         UUID="$value"
         apply_runtime_config
         ;;
-      5) list_node_profiles ;;
+      5) validate_environment && validate_nodes_config && list_node_profiles ;;
       6) add_node_profile ;;
       7) edit_node_profile ;;
       8) delete_node_profile ;;
-      9) configure_warp ;;
-      10) configure_transport_optimization ;;
-      11)
-        read_input "配置文件绝对路径: " file
-        [[ -n "$file" ]] || die "配置文件路径不能为空."
-        import_configuration "$file"
-        ;;
+      9) edit_node_warp ;;
+      10) configure_warp ;;
+      11) configure_transport_optimization ;;
       12) configure_node_egress ;;
       13) configure_client_fingerprint ;;
       0) exit 0 ;;
@@ -5467,12 +5570,14 @@ doctor() {
 show_nodes() {
   load_env
   [[ -f "$NODES_FILE" ]] || die "节点文件不存在, 请先安装."
+  validate_environment || return 1
+  validate_nodes_config
   brand "${PROJECT_NAME} · 节点订阅"
   show_subscription_nodes
 }
 
 show_subscription_nodes() {
-  local node tag protocol path port socks index=0 auto_url
+  local node tag protocol index=0 auto_url
   auto_url="https://${ARGO_DOMAIN}/${UUID}/auto"
   if [[ "${1:-page}" == install ]]; then
     UI_TIGHT_SECTION=0 UI_LAST_WAS_LINE=0
@@ -5495,14 +5600,14 @@ show_subscription_nodes() {
     fi
   fi
   section "原始节点"
-  while IFS='|' read -r tag protocol path port socks; do
+  while read_node tag protocol; do
     IFS= read -r node <&3 || break
     ((index+=1))
     ((index > 1)) && printf '\n'
-    printf '%s%s[%02d]%s %s%s%s %s· %s%s%s\n%s%s%s\n' \
+    printf '%s%s[%02d]%s %s%s%s %s· %s%s%s\n' \
       "$C_BOLD" "$C_BRIGHT_CYAN" "$index" "$C_RESET" "$C_BRIGHT_MAGENTA" "$tag" "$C_RESET" \
-      "$C_BRIGHT_BLUE" "$C_BRIGHT_GREEN" "$(node_type_label "$protocol")" "$C_RESET" \
-      "$C_BRIGHT_WHITE" "$node" "$C_RESET"
+      "$C_BRIGHT_BLUE" "$C_BRIGHT_GREEN" "$(node_type_label "$protocol")" "$C_RESET"
+    printf '%s%s%s\n' "$C_BRIGHT_WHITE" "$node" "$C_RESET"
   done <"$NODES_CONFIG" 3<"$NODES_FILE"
 }
 
@@ -5716,6 +5821,7 @@ uninstall_project() {
   menu_hint "系统 Nginx"
   menu_hint "Cloudflare WARP"
   menu_hint "第三方 BBR / 内核配置"
+  printf '\n'
   read_input "输入 REMOVE 确认卸载: " answer
   [[ "$answer" == "REMOVE" ]] || { yellow "已取消卸载 · 项目未变更"; return 0; }
   if [[ -e "${PEER_ENV_FILE%/config/*}/managed" || -e "$PEER_ENV_FILE" || -e /etc/nginx/conf.d/argo-xray.conf ]]; then
@@ -5791,6 +5897,7 @@ configure_language() {
   menu_item 1 "English"
   menu_item 2 "简体中文(默认)"
   menu_item 0 "退出脚本"
+  ui_line
   read_choice "请选择: "; choice="$REPLY"
   case "$choice" in 1) UI_LANGUAGE=en ;; 2) UI_LANGUAGE=zh ;; 0) exit 0 ;; *) die "无效选项" ;; esac
   install -d -m 700 "$CONFIG_DIR"
@@ -5852,6 +5959,7 @@ menu() {
   menu_item 9 "项目安装" "${COMMAND_NAME} -i"
   menu_item 10 "项目卸载" "${COMMAND_NAME} -u"
   menu_item 11 "语言设置" "${COMMAND_NAME} -l"
+  menu_item 12 "配置维护" "${COMMAND_NAME} -r"
   menu_item 0 "退出脚本"
   ui_line
   read_choice "请选择: "; choice="$REPLY"
@@ -5867,30 +5975,32 @@ menu() {
     9) install_menu ;;
     10) uninstall_project ;;
     11) configure_language ;;
+    12) config_maintenance ;;
     0) exit 0 ;;
-    *) die "无效选项: ${choice:-空}(请输入 0 到 11)" ;;
+    *) die "无效选项: ${choice:-空}(请输入 0 到 12)" ;;
   esac
   return 0
 }
 
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
   case "${1:-}" in
-    -[LNACTXIFVKBU]) option="${1,,}"; shift; set -- "$option" "$@" ;;
+    -[RLNACTXIFVKBU]) option="${1,,}"; shift; set -- "$option" "$@" ;;
   esac
   load_language
   case "${1:-}" in
-    ""|-l|-n|-a|-c|-t|-x|-i|-f|-v|-k|-b|-u) ui_clear_screen ;;
+    ""|-r|-l|-n|-a|-c|-t|-x|-i|-f|-v|-k|-b|-u) ui_clear_screen ;;
   esac
   SHOW_SCRIPT_RUNS=1
-  case "${1:-}" in -l|-n|-a|-c|-t|-x|-f|-v|-k|-b|-u) SHOW_SCRIPT_RUNS=0 ;; esac
+  case "${1:-}" in -r|-l|-n|-a|-c|-t|-x|-f|-v|-k|-b|-u) SHOW_SCRIPT_RUNS=0 ;; esac
   case "${1:-}" in
     --traffic-collect) ;;
     -i) if [[ "${2:-}" == --online-refreshed ]]; then record_script_run get; else record_script_run; fi ;;
-    ""|-l|-n|-a|-c|-t|-x|-f|-v|-k|-b) record_script_run ;;
+    ""|-r|-l|-n|-a|-c|-t|-x|-f|-v|-k|-b) record_script_run ;;
     *) ;;
   esac
   trap 'cleanup_config_snapshot; printf "\n"' EXIT
   case "${1:-}" in
+    -r) config_maintenance ;;
     -l) configure_language ;;
     -n) show_nodes ;;
     -a) manage_services ;;
@@ -5921,6 +6031,6 @@ if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
     -u) uninstall_project ;;
     --traffic-collect) traffic_collect ;;
     "") menu ;;
-    *) die "未知参数.可用参数: -n, -a, -c, -t, -x, -i, -f, -v, -k, -b, -u, -l." ;;
+    *) die "未知参数.可用参数: -r, -n, -a, -c, -t, -x, -i, -f, -v, -k, -b, -u, -l." ;;
   esac
 fi

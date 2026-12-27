@@ -3,10 +3,11 @@
 import base64
 import json
 import os
+import re
 import smtplib
 import ssl
 from email.message import EmailMessage
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
 
 UPSTREAMS = ("fscarmen/sba", "fscarmen/ArgoX")
@@ -32,39 +33,82 @@ def github(path, payload=None):
         return json.load(response)
 
 
-def upstream_snapshot(repo):
-    head = github(f"repos/{repo}/commits?per_page=1")[0]
-    releases = github(f"repos/{repo}/releases?per_page=1")
+VERSION = re.compile(r"(?im)^\s*#*\s*\[?v?(\d+\.\d+\.\d+(?:-[\w.-]+)?)(?![\w.])")
+CHINESE = re.compile(r"[\u3400-\u9fff]")
+
+
+def notes(repo, message):
+    message = re.sub(rf"https://github\.com/{re.escape(repo)}/issues/(\d+)", r"#\1", message)
+    lines = [line.strip() for line in message.splitlines() if line.strip()]
+    chinese = [line for line in lines if CHINESE.search(line)]
+    return "\n".join(chinese or lines)
+
+
+def new_commits(repo, old, head):
+    if old == head["sha"]:
+        return
+    if len(head["parents"]) == 1 and head["parents"][0]["sha"] == old:
+        yield head
+        return
+    path = f"repos/{repo}/compare/{old}...{head['sha']}"
+    page = 1
+    while True:
+        result = github(f"{path}?per_page=100&page={page}")
+        yield from result["commits"]
+        if page * 100 >= result["total_commits"]:
+            return
+        page += 1
+
+
+def upstream_updates(repo, previous):
+    path = f"repos/{repo}"
+    head = github(f"{path}/commits?per_page=1")[0]
+    releases = github(f"{path}/releases?per_page=1")
     release = releases[0] if releases else None
-    return (
-        {
-            "commit": head["sha"],
-            "release": (
-                {"id": release["id"], "tag": release["tag_name"], "url": release["html_url"]}
-                if release
-                else None
-            ),
-        },
-        head["commit"]["message"].partition("\n")[0],
-    )
+    seen = set(previous.get("seen", []))
+    if "seen" not in previous:
+        # The legacy checkpoint already notified this head.
+        seen.add(previous["commit"])
+    old_release = previous["release"]
+    if old_release:
+        seen.add(old_release["tag"].lower().removeprefix("v"))
+    updates = []
 
+    def record(commit, tag="", body=""):
+        sha = commit["sha"]
+        message = commit["commit"]["message"]
+        match = VERSION.search(tag) or VERSION.search(message)
+        if not match and not tag:
+            return
+        version = match[1] if match else tag.lower()
+        duplicate = sha in seen or version in seen
+        seen.update((sha, version))
+        if duplicate:
+            return
+        title = f"{repo.split('/')[-1]} {sha[:7]}"
+        details = notes(repo, message)
+        if tag and body and (CHINESE.search(body) or not CHINESE.search(message)):
+            details = notes(repo, body)
+        if not VERSION.search(details):
+            details = f"{tag or 'v' + version}\n{details}"
+        updates.append((title, f"{title}\n\n{details}\n\n查看提交  https://github.com/{repo}/commit/{sha}"))
 
-def change_summary(repo, previous, current, subject):
-    url = f"https://github.com/{repo}"
-    lines = [repo]
-    if previous["commit"] != current["commit"]:
-        old = previous["commit"]
-        new = current["commit"]
-        lines.extend((
-            f"默认分支 {old[:12]} → {new[:12]}",
-            f"最新提交 {subject}",
-            f"比较变更 {url}/compare/{old}...{new}",
-            f"查看提交 {url}/commit/{new}",
-        ))
-    if previous["release"] != current["release"]:
-        release = current["release"]
-        lines.append(f"Release {release['tag']} · {release['url']}" if release else f"查看 Releases {url}/releases")
-    return "\n".join(lines)
+    for commit in new_commits(repo, previous["commit"], head):
+        record(commit)
+    if release and (not old_release or release["id"] != old_release["id"]):
+        tag = release["tag_name"]
+        commit = github(f"{path}/commits/{quote(tag, safe='')}")
+        record(commit, tag, release.get("body") or "")
+
+    snapshot = {
+        "commit": head["sha"],
+        "release": (
+            {"id": release["id"], "tag": release["tag_name"], "url": release["html_url"]}
+            if release else None
+        ),
+        "seen": sorted(seen),
+    }
+    return snapshot, updates
 
 
 def send_email(subject, body):
@@ -114,21 +158,20 @@ def main():
     current = {}
     updates = []
     for repo in UPSTREAMS:
-        snapshot, subject = upstream_snapshot(repo)
-        current[repo] = snapshot
-        if snapshot != previous[repo]:
-            updates.append(change_summary(repo, previous[repo], snapshot, subject))
-            print(f"{repo}: upstream change detected.")
-        else:
-            print(f"{repo}: no upstream change.")
+        current[repo], changes = upstream_updates(repo, previous[repo])
+        updates.extend(changes)
+        print(f"{repo}: {len(changes)} new versions.")
 
-    if not updates:
-        return
-    if missing:
-        print("::warning::Updates pending. Configure " + ", ".join(missing))
+    if updates:
+        if missing:
+            print("::warning::Updates pending. Configure " + ", ".join(missing))
+            return
+        titles = "、".join(title for title, _ in updates)
+        body = "\n\n────────────────────\n\n".join(section for _, section in updates)
+        deliver(f"[Argo-Singbox] 上游更新 · {titles}", body)
+    elif current == previous:
         return
 
-    deliver("[Argo-Singbox] SBA / ArgoX 上游更新", "\n\n".join(updates))
     content = (json.dumps(current, indent=2, sort_keys=True) + "\n").encode()
     github(target, {
         "branch": STATE_BRANCH,
@@ -136,7 +179,7 @@ def main():
         "message": "Record notified upstream revisions",
         "content": base64.b64encode(content).decode(),
     })
-    print("Update email accepted by SMTP. Checkpoint saved.")
+    print("Upstream checkpoint saved.")
 
 
 if __name__ == "__main__":

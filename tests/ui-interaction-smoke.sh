@@ -8,7 +8,7 @@ TEST_DIR="$(mktemp -d)"
 trap 'rm -rf "$TEST_DIR"' EXIT
 ENV_FILE="$TEST_DIR/env"; NODES_CONFIG="$TEST_DIR/nodes.conf"
 : >"$ENV_FILE"
-printf 'Test|vless|/test|3011|\n' >"$NODES_CONFIG"
+printf 'Test|vless|/test|3011||global|||\n' >"$NODES_CONFIG"
 require_root() { :; }; load_env() { :; }; ensure_nodes_config() { :; }
 service_status() { printf '已启用 · 运行中'; }
 traffic_timer_status() { printf '已启用 · 每分钟'; }

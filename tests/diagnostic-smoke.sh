@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
+python_bin=python3
+command -v python3 >/dev/null || python_bin=python
 export NO_COLOR=1 TERM=dumb UI_LANGUAGE=zh
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$ROOT_DIR/argo-singbox.sh"
@@ -8,7 +10,7 @@ trap 'rm -rf "$TEST_DIR"' EXIT
 CONFIG_DIR="$TEST_DIR/config" DATA_DIR="$TEST_DIR/data" SUBSCRIPTION_DIR="$TEST_DIR/subscriptions"
 mkdir -p "$CONFIG_DIR" "$DATA_DIR" "$SUBSCRIPTION_DIR" "$TEST_DIR/systemd"
 NODES_CONFIG="$CONFIG_DIR/nodes.conf" NODES_FILE="$DATA_DIR/nodes.txt"
-printf 'One|vless|/one|3011|\nTwo|vmess|/two|3012|\nThree|trojan|/three|3013|\nFour|vmess|/four|3014|\n' >"$NODES_CONFIG"
+printf 'One|vless|/one|3011||global|||\nTwo|vmess|/two|3012||global|||\nThree|trojan|/three|3013||global|||\nFour|vmess|/four|3014||global|||\n' >"$NODES_CONFIG"
 ARGO_TOKEN=fixture-token UUID=11111111-1111-4111-8111-111111111111
 ARGO_DOMAIN=example.com SERVER=example.com SERVER_PORT=443 ORIGIN_PORT=3010 STATS_API_PORT=18085
 WARP_ENABLED=0 WARP_PROXY_PORT=40000 WARP_DOMAINS=example.com WARP_GEOSITES=""
@@ -88,7 +90,7 @@ for UI_LANGUAGE in zh en; do
       ! grep -E '^[✓!✗] 本地端口 ' "$TEST_DIR/services"
       [[ "$(grep -c '端口检测' "$TEST_DIR/services")" -eq 1 ]]
       if [[ "$SCENARIO" == healthy ]]; then
-        python - "$TEST_DIR/config-output" <<'PY'
+        "$python_bin" - "$TEST_DIR/config-output" <<'PY'
 import pathlib, sys, unicodedata
 rows = pathlib.Path(sys.argv[1]).read_text(encoding='utf-8').splitlines()
 labels = ['AGS 配置', 'Nginx 配置', 'Sing-box 配置', 'Argo Token', 'WARP', 'h2mux', 'TCP Brutal', 'config 权限', 'data 权限', 'subscriptions 权限']

@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
+python_bin=python3
+command -v python3 >/dev/null || python_bin=python
 export UI_LANGUAGE=zh
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -67,13 +69,13 @@ mkdir -p "$BIN_DIR"
 : >"${BIN_DIR}/sing-box"
 chmod 755 "${BIN_DIR}/sing-box"
 ensure_nodes_config
-grep -Fxq 'AGS-Vl|vless|/ags-vl|3011|' "$NODES_CONFIG"
-grep -Fxq 'AGS-Vm|vmess|/ags-vm|3012|' "$NODES_CONFIG"
-grep -Fxq 'AGS-Tr|trojan|/ags-tr|3013|' "$NODES_CONFIG"
+grep -Fxq 'AGS-Vl|vless|/ags-vl|3011||global|||' "$NODES_CONFIG"
+grep -Fxq 'AGS-Vm|vmess|/ags-vm|3012||global|||' "$NODES_CONFIG"
+grep -Fxq 'AGS-Tr|trojan|/ags-tr|3013||global|||' "$NODES_CONFIG"
 validate_nodes_config
 
 cp "$NODES_CONFIG" "${NODES_CONFIG}.valid"
-printf 'origin-conflict|vless|/origin-conflict|%s|\n' "$ORIGIN_PORT" >"$NODES_CONFIG"
+printf 'origin-conflict|vless|/origin-conflict|%s||global|||\n' "$ORIGIN_PORT" >"$NODES_CONFIG"
 if origin_conflict_error="$(validate_nodes_config 2>&1)"; then
   printf 'node port matching the Argo origin unexpectedly accepted\n' >&2
   exit 1
@@ -151,8 +153,8 @@ grep -Eq 'type: vmess, .*cipher: aes-128-gcm,' "$SUB_CLASH_FILE"
 ! grep -Eq 'packet-encoding: xudp' "$SUB_CLASH_FILE"
 [[ "$(grep -o 'smux: {enabled: true, protocol: h2mux' "$SUB_CLASH_FILE" | wc -l)" -eq 3 ]]
 [[ "$(grep -o 'brutal-opts: {enabled: true, up: 800, down: 1200}' "$SUB_CLASH_FILE" | wc -l)" -eq 3 ]]
-if command -v python >/dev/null 2>&1 && python -c 'import yaml' >/dev/null 2>&1; then
-  python - "$SUB_CLASH_FILE" <<'PY'
+if "$python_bin" -c 'import yaml' >/dev/null 2>&1; then
+  "$python_bin" - "$SUB_CLASH_FILE" <<'PY'
 import sys
 import yaml
 
@@ -368,10 +370,10 @@ if [[ -n "${SING_BOX_TEST_BINARY:-}" ]]; then
 fi
 
 cat >"$NODES_CONFIG" <<'EOF'
-香港 01 🚀|vless|/hk-01|3011|
-US "Premium" (02)|vmess|/us-02|3012|
-JP/东京+03|trojan|/jp-03|3013|
-Back\slash|vless|/backslash|3014|http://user:pass@proxy.example.com:8080
+香港 01 🚀|vless|/hk-01|3011||global|||
+US "Premium" (02)|vmess|/us-02|3012||global|||
+JP/东京+03|trojan|/jp-03|3013||global|||
+Back\slash|vless|/backslash|3014|http://user:pass@proxy.example.com:8080|global|||
 EOF
 WARP_ENABLED=0
 MULTIPLEX_ENABLED=1
@@ -391,8 +393,8 @@ NODE
 else
   jq -e '[.outbounds[] | select(.type == "vless" or .type == "vmess" or .type == "trojan") | .tag] == ["香港 01 🚀", "US \"Premium\" (02)", "JP/东京+03", "Back\\slash"]' "$SUB_SING_BOX_FILE" >/dev/null
 fi
-if command -v python >/dev/null 2>&1 && python -c 'import yaml' >/dev/null 2>&1; then
-  python - "$SUB_CLASH_FILE" <<'PY'
+if "$python_bin" -c 'import yaml' >/dev/null 2>&1; then
+  "$python_bin" - "$SUB_CLASH_FILE" <<'PY'
 import sys
 import yaml
 with open(sys.argv[1], encoding="utf-8") as stream:
@@ -408,10 +410,10 @@ jq -e '([.inbounds[].tag] == ["香港 01 🚀", "US \"Premium\" (02)", "JP/东�
 if [[ -n "${SING_BOX_TEST_BINARY:-}" ]]; then "$SING_BOX_TEST_BINARY" check -c "$SING_BOX_CONFIG"; fi
 
 cat >"$NODES_CONFIG" <<'EOF'
-HTTP|vless|/http|3011|http://test:secret@192.0.2.1:6305/
-SOCKS|vmess|/socks|3012|socks5://test:secret@[2001:db8::1]:6305/
-Socks2|trojan|/socks2|3013|socks5://test:secret@192.0.2.2:6305
-Direct6|vless|/direct6|3014|direct:ipv6
+HTTP|vless|/http|3011|http://test:secret@192.0.2.1:6305/|global|||
+SOCKS|vmess|/socks|3012|socks5://test:secret@[2001:db8::1]:6305/|global|||
+Socks2|trojan|/socks2|3013|socks5://test:secret@192.0.2.2:6305|global|||
+Direct6|vless|/direct6|3014|direct:ipv6|global|||
 EOF
 WARP_ENABLED=1 WARP_DOMAINS=example.com WARP_GEOSITES=""
 write_sing_box_config
@@ -454,9 +456,10 @@ SOCKS
 
 
 http://test:secret@192.0.2.3:6306
+
 EOF
-grep -Fq 'SOCKS|vmess|/socks|3012|http://test:secret@192.0.2.3:6306' "$NODES_CONFIG"
-printf 'unsupported|unsupported|/unsupported|3014|\n' >"$NODES_CONFIG"
+grep -Fq 'SOCKS|vmess|/socks|3012|http://test:secret@192.0.2.3:6306|global|||' "$NODES_CONFIG"
+printf 'unsupported|unsupported|/unsupported|3014||global|||\n' >"$NODES_CONFIG"
 if unsupported_error="$(validate_nodes_config 2>&1)"; then
   printf 'unsupported protocol unexpectedly accepted\n' >&2
   exit 1

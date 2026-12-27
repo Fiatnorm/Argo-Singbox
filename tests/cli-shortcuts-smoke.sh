@@ -10,6 +10,7 @@ record_script_run() { :; }
 cleanup_config_snapshot() { :; }
 ui_clear_screen() { :; }
 menu() { printf 'menu'; }
+config_maintenance() { printf maintenance; }
 configure_language() { printf 'language'; }
 show_nodes() { printf 'nodes'; }
 manage_services() { printf 'services'; }
@@ -41,6 +42,7 @@ for launcher in "$stage/lower/ags" "$stage/upper/AGS"; do
     [[ "$(bash "$launcher" "-$option")" == "$expected" ]]
     [[ "$(bash "$launcher" "-${option^^}")" == "$expected" ]]
   done <<'OPTIONS'
+r maintenance
 l language
 n nodes
 a services
@@ -59,4 +61,15 @@ OPTIONS
   [[ "$(bash "$launcher" --traffic-collect)" == collector ]]
   if bash "$launcher" --TRAFFIC-COLLECT >/dev/null 2>&1; then exit 1; fi
 done
+(
+  source "$root/argo-singbox.sh"
+  UI_LANGUAGE=zh
+  reapply_config() { printf ACTION_RELOAD; }
+  import_configuration() { printf 'ACTION_IMPORT:%s' "$1"; }
+  [[ "$(config_maintenance <<<1)" == *ACTION_RELOAD* ]]
+  [[ "$(config_maintenance <<<$'2\n/tmp/test file.env')" == *'ACTION_IMPORT:/tmp/test file.env'* ]]
+  [[ "$(config_maintenance <<<0; printf UNEXPECTED)" != *UNEXPECTED* ]]
+  UI_LANGUAGE=en
+  [[ "$(config_maintenance <<<0)" == *'Reload config'*'Import config'*'Exit'* ]]
+)
 printf 'CLI_SHORTCUTS_SMOKE_OK\n'

@@ -7,11 +7,12 @@ TEST_DIR="$(mktemp -d)"
 trap 'rm -rf "$TEST_DIR"' EXIT
 NODES_FILE="$TEST_DIR/nodes.txt"; NODES_CONFIG="$TEST_DIR/nodes.conf"
 suffix="$(builtin printf '%0300d' 0)"
+STATS_API_PORT=18085 WARP_ENABLED=0 port=3010
 for protocol in vless vmess trojan; do
   builtin printf '%s://%s\n' "$protocol" "$suffix" >>"$NODES_FILE"
-  builtin printf '%s|%s|/%s|3011|\n' "$protocol" "$protocol" "$protocol" >>"$NODES_CONFIG"
+  builtin printf '%s|%s|/%s|%s||global|||\n' "$protocol" "$protocol" "$protocol" "$((++port))" >>"$NODES_CONFIG"
 done
-load_env() { :; }; qrencode() { [[ "$*" != *ANSIUTF8* ]] || return 1; printf 'QR:%s\n' "${@: -1}"; }
+load_env() { :; }; validate_environment() { :; }; qrencode() { [[ "$*" != *ANSIUTF8* ]] || return 1; printf 'QR:%s\n' "${@: -1}"; }
 ARGO_DOMAIN=example.com; UUID=11111111-1111-4111-8111-111111111111
 # Any attempted terminal-width probe is a failure: output must ignore COLUMNS.
 stty() { builtin printf 'Unexpected terminal probe\n' >&2; return 1; }

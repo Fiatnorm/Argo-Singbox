@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
+python_bin=python3
+command -v python3 >/dev/null || python_bin=python
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TEST_DIR="$(mktemp -d)"
 trap 'rm -rf "$TEST_DIR"' EXIT
@@ -36,7 +38,7 @@ for language in zh en; do
     ' _ "$ROOT_DIR/argo-singbox.sh" "$TEST_DIR/os-release" >"$TEST_DIR/$language-$locale"
   done
 done
-python - "$TEST_DIR" "$ROOT_DIR/argo-singbox.sh" <<'PY'
+"$python_bin" - "$TEST_DIR" "$ROOT_DIR/argo-singbox.sh" <<'PY'
 import pathlib, re, sys, unicodedata
 root = pathlib.Path(sys.argv[1])
 script_version = re.search(r'^VERSION="([^"]+)"$', pathlib.Path(sys.argv[2]).read_text(encoding='utf-8'), re.M).group(1)

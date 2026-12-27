@@ -6,7 +6,7 @@ TEST_DIR="$(mktemp -d)"
 trap 'rm -rf "$TEST_DIR"' EXIT
 NODES_CONFIG="$TEST_DIR/nodes.conf"
 STATS_API_PORT=018085
-printf 'Check|vless|/check|03011|\n' >"$NODES_CONFIG"
+printf 'Check|vless|/check|03011||global|||\n' >"$NODES_CONFIG"
 printf '0\n' >"$TEST_DIR/count"
 MODE=delayed
 systemctl() {

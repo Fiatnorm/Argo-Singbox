@@ -8,12 +8,12 @@
 
 ## 行为约定
 
-- 服务端仅生成 VLESS、VMess、Trojan WS。`nodes.conf` 统一使用五字段 `标签|协议|路径|端口|节点出站`，变更前校验现有文件。端口按十进制判重，与其他节点、回源、Clash API 或已启用的 WARP SOCKS5 端口不得冲突。转义节点标签并保留 `PROXY`、`AUTO`、`DIRECT` 组名。
-- 出站优先级为 WARP 域名/geosite 规则 → 节点 HTTP/SOCKS5 → 直连。节点接受直连、`direct:ipv4`、`direct:ipv6` 和可认证的 HTTP/SOCKS5 URL。HTTP 回落拒绝 UDP，并在结构化订阅标记 TCP 限制。直连默认 IPv4 优先，仅有 IPv6 时使用 IPv6。WARP 地址族仅控制命中域名的解析，默认 IPv4，与直连和优选入口独立。WARP SOCKS5 默认 `40000`。同机共用 warp-svc，核对监听进程及 IPv4 回环地址。节点独立空规则覆盖全局规则。
+- 服务端仅生成 VLESS、VMess、Trojan WS。`nodes.conf` 统一使用九字段 `标签|协议|路径|端口|节点出站|WARP模式|WARP域名|WARP分类|WARP地址族`，变更前校验现有文件。端口按十进制判重，与其他节点、回源、Clash API 或已启用的 WARP SOCKS5 端口不得冲突。转义节点标签并保留 `PROXY`、`AUTO`、`DIRECT` 组名。
+- 出站优先级为 WARP 域名/geosite 规则 → 节点 HTTP/SOCKS5 → 直连。节点接受直连、`direct:ipv4`、`direct:ipv6` 和可认证的 HTTP/SOCKS5 URL。HTTP 回落拒绝 UDP，并在结构化订阅标记 TCP 限制。直连默认 IPv4 优先，仅有 IPv6 时使用 IPv6。WARP 地址族仅控制命中域名的解析，默认 IPv4，与直连和优选入口独立。WARP SOCKS5 默认 `40000`。同机共用 warp-svc，核对监听进程及 IPv4 回环地址。节点按行顺序生成。`global` 和 `off` 末三项留空，`custom` 指定 `warp:ipv4` 或 `warp:ipv6`，独立空规则不继承。手改后运行 `ags -r` 并选择 1。拒绝旧配置和旧备份，不自动迁移。
 - 保留原始、Base64、Clash/Mihomo、Sing-box 和自适应订阅。优选入口省略端口时用 `443`。Chrome（默认）和 Firefox 指纹同步到 URI 与结构化订阅。Sing-box 使用 `domain_resolver`，客户端订阅含 TUN、DNS、路由、代理组和直接拨号的内置 NTP。
 - WS 默认启用 h2mux 与 padding。关闭 h2mux 时同步关闭 TCP Brutal。TCP Brutal 仅在模块可用且已启用时生效，服务端与两类结构化订阅同步开关和带宽。
 - TCP Brutal 安装预检 Linux 4.9 下限、WSL/容器、当前模块目录、`CONFIG_MODULES`、APT、DKMS 和 `linux-headers-$(uname -r)`。精确头文件不可用时中止当前安装。Debian 可说明磁盘、服务、重启和 SSH 影响，分别确认安装发行版内核及立即重启，默认均拒绝。启动新内核后重新安装。官方 DKMS 安装器和模块包分别固定版本与 SHA256，以本地包安装，加载模块成功后再生成配置。
-- GeoJS 公网信息分别强制通过 IPv4 和 IPv6 查询 `https://get.geojs.io/v1/ip/geo.json`。流量仅取 Clash API `/connections` 顶层 `uploadTotal` / `downloadTotal`，用 SQLite 保存全局累计和进程基线。每分钟及停止前采集，重启、计数回退和手动重置后重建基线。
+- 公网查询先检查各地址族的路由与源地址，再按地址族优先查询 GeoJS，失败时回退到 ident.me，并在当前进程缓存。流量仅取 Clash API `/connections` 顶层 `uploadTotal` / `downloadTotal`，用 SQLite 保存全局累计和进程基线。每分钟及停止前采集，重启、计数回退和手动重置后重建基线。
 - 保留安装、更新、诊断、备份恢复及卸载。仅恢复当前 AGS 节点归档。旧命名空间、目录、服务和历史归档需人工处理，禁止自动接管或清理 `/etc/afs` 等外部位置。
 - 管理命令与公开单字母参数支持大小写，包括 `AGS -I -F 文件`。语言通过 `ags -l` 或控制中心 11 设置，独立保存在 `config/language`，配置导入不得覆盖。
 
@@ -26,12 +26,16 @@
 
 ## 验证
 
-针对改动先跑相关 smoke test。脚本改动最低验证在仓库根目录执行以下命令。
+- 配置读取和重载测试须覆盖 NUL 字节、旧字段、十进制端口及失败回滚。手改重载失败时保留用户输入，以原运行配置核对恢复后的监听端口。
+- 实机核对无变更重载、仅改指纹前后的核心与 Tunnel PID。握手、实际转发和长连接分别记录，注明测试时长。
+
+在 Debian / Ubuntu 上准备 Bash、jq、Python 3 和 SQLite。先跑相关测试，再从仓库根目录执行以下检查。安装 PyYAML 可同时验证 Clash YAML。
 
 ```bash
 (
   set -e
   bash -n argo-singbox.sh
+  python3 -m unittest discover -s tests -p test_upstream.py
   for test in tests/*-smoke.sh tests/client-warp-regression.sh; do
     bash "$test"
   done
@@ -47,6 +51,6 @@
 
 ## 上游更新通知
 
-- [Upstream updates](.github/workflows/upstream-updates.yml) 每日或手动检查 SBA、ArgoX 的默认分支及 GitHub Releases，经 SMTP 发送更新链接，由人工决定是否合入。
+- [Upstream updates](.github/workflows/upstream-updates.yml) 每日或手动检查 SBA、ArgoX 的默认分支及 GitHub Releases，按版本去重后合并发送一封邮件，优先使用中文变更说明，附短提交号和链接，由人工决定是否合入。
 - 在 Actions Secrets 配置 `UPSTREAM_SMTP_HOST`、`UPSTREAM_SMTP_USER`、`UPSTREAM_SMTP_PASSWORD`、`UPSTREAM_MAIL_TO`。可选 `UPSTREAM_SMTP_PORT` 默认 465（隐式 TLS），其他端口使用 STARTTLS。发件人为 `UPSTREAM_MAIL_FROM` 或 SMTP 用户名。
 - SMTP 接受邮件后才更新 `codex/upstream-monitor-state`。发送失败或缺少配置时保留待通知变更。`send_test_email` 只验证投递。

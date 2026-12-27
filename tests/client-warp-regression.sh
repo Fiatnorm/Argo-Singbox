@@ -23,9 +23,9 @@ ARGO_TOKEN=test-token ORIGIN_PORT=03010 STATS_API_PORT=018085
 WARP_ENABLED=1 WARP_PROXY_PORT=040000 WARP_DOMAINS=example.com WARP_GEOSITES=''
 OUTBOUND_IP_FAMILY=ipv4 MULTIPLEX_ENABLED=1 TCP_BRUTAL_ENABLED=0 BRUTAL_UP_MBPS=1000 BRUTAL_DOWN_MBPS=1000
 cat >"$NODES_CONFIG" <<'EOF'
-US "Premium" (02)|vless|/quoted|03011|http://user:pass@proxy.example.com:8080
-Back\slash|vmess|/slash|03012|socks5://user:pass@proxy.example.com:1080
-Third|trojan|/third|03013|
+US "Premium" (02)|vless|/quoted|03011|http://user:pass@proxy.example.com:8080|global|||
+Back\slash|vmess|/slash|03012|socks5://user:pass@proxy.example.com:1080|global|||
+Third|trojan|/third|03013||global|||
 EOF
 validate_environment
 [[ "$SERVER_PORT:$ORIGIN_PORT:$STATS_API_PORT:$WARP_PROXY_PORT" == 443:3010:18085:40000 ]]
@@ -37,7 +37,7 @@ rm -f "$PEER_ENV_FILE"
 validate_nodes_config
 grep -Fq '|3011|' "$NODES_CONFIG"
 cp "$NODES_CONFIG" "$TEST_DIR/valid.nodes"
-printf 'Duplicate|trojan|/duplicate|03011|\n' >>"$NODES_CONFIG"
+printf 'Duplicate|trojan|/duplicate|03011||global|||\n' >>"$NODES_CONFIG"
 if (validate_nodes_config >/dev/null 2>&1); then printf 'duplicate numeric port accepted\n' >&2; exit 1; fi
 cp "$TEST_DIR/valid.nodes" "$NODES_CONFIG"
 for invalid in 0 0000 65536 99999999999999999999999999 1e3 -1; do
@@ -81,9 +81,8 @@ if [[ -n "${AGS_TEST_OUTPUT_DIR:-}" ]]; then
   cp "$SUB_SING_BOX_FILE" "$AGS_TEST_OUTPUT_DIR/client.json"
 fi
 # Independent policies exclude that inbound from global rules, including global hits.
-set_node_warp_rule 'US "Premium" (02)' "$(normalize_node_warp_rule ipv4 all '')"
-set_node_warp_rule 'Back\slash' "$(normalize_node_warp_rule ipv6 private.test openai)"
 printf 'test ruleset\n' >"$RULE_SET_DIR/geosite-openai.srs"
+sed -i '2s/|global|||$/|custom|private.test|openai|warp:ipv6/;1s/|global|||$/|custom|all||warp:ipv4/' "$NODES_CONFIG"
 write_sing_box_config
 jq -e '
   [.route.rules[] | select(.outbound == "warp" and .domain_suffix == ["example.com"]) | .inbound] == [["Third"]] and
@@ -98,10 +97,9 @@ if [[ -n "${AGS_TEST_OUTPUT_DIR:-}" ]]; then
   cp "$SING_BOX_CONFIG" "$AGS_TEST_OUTPUT_DIR/node-warp.json"
 fi
 save_env
-WARP_NODE_RULES=""
 load_env
-[[ "$(node_warp_rule 'Back\slash')" == ipv6:private.test:openai ]]
-set_node_warp_rule 'Back\slash' ''
+grep -Fq '|custom|private.test|openai|warp:ipv6' "$NODES_CONFIG"
+sed -i '2s/|custom|.*$/|global|||/' "$NODES_CONFIG"
 write_sing_box_config
 jq -e '
   any(.route.rules[]; .inbound == ["Back\\slash"] and .outbound == "warp" and .domain_suffix == ["example.com"]) and
@@ -110,13 +108,13 @@ jq -e '
 if [[ -n "${AGS_TEST_OUTPUT_DIR:-}" ]]; then
   cp "$SING_BOX_CONFIG" "$AGS_TEST_OUTPUT_DIR/node-warp-restored.json"
 fi
-set_node_warp_rule 'US "Premium" (02)' ''
+sed -i '1s/|custom|.*$/|global|||/' "$NODES_CONFIG"
 if (normalize_node_warp_rule ipv4 'all,example.com' '' >/dev/null 2>&1); then exit 1; fi
 
 begin_config_change() { :; }
 apply_runtime_config() { :; }
-# Disabled global and node menus reject changes before prompting.
-for menu_option in {2..6}; do
+# Disabled global menus reject changes before prompting.
+for menu_option in {2..5}; do
   if (WARP_ENABLED=0; configure_warp <<<"$menu_option") >"$TEST_DIR/warp-disabled" 2>&1; then exit 1; fi
   grep -Fq '请先启用 WARP 分流.' "$TEST_DIR/warp-disabled"
 done
@@ -152,100 +150,53 @@ unset -f systemctl ss
 # New node policies start empty, even when both types of global rule are configured.
 WARP_IP_FAMILY=ipv6 WARP_GEOSITES=google
 detect_public_ips() { PUBLIC_IPV4=203.0.113.1 PUBLIC_IPV6=""; }
-configure_node_warp >"$TEST_DIR/warp-menu" <<'EOF'
-Third
-
-
-
-EOF
-grep -Eq '^Third.*全局$' "$TEST_DIR/warp-menu"
-awk '
-  /^▸ 选择节点/ {selection = previous == ""}
-  /^◆ .*Third WARP 配置 +Enter · 默认 \| 0 · 退出$/ {title = selection && previous == ""}
-  /^▸ 设置独立规则/ {configuration = title}
-  {previous = $0}
-  END {exit !configuration}
-' "$TEST_DIR/warp-menu"
-if grep -Eq '请选择:|^ *1 +设置独立规则' "$TEST_DIR/warp-menu"; then exit 1; fi
-grep -Fq 'All 匹配全部目标网站，None 取消.' "$TEST_DIR/warp-menu"
-grep -Fq 'WARP 出口 [warp-IPv4 / warp-IPv6; 默认 warp-IPv4]:' "$TEST_DIR/warp-menu"
-[[ "$(node_warp_rule 'Third')" == ipv4:: ]]
-[[ "$WARP_DOMAINS" == example.com && "$WARP_GEOSITES" == google && "$WARP_IP_FAMILY" == ipv6 ]]
-WARP_IP_FAMILY=ipv4 WARP_GEOSITES=""
-configure_node_warp >"$TEST_DIR/warp-domains" <<'EOF'
-Third
-1
-1
-extra.test
-EOF
-grep -Eq '^◆ .*Third WARP 域名 +Enter · 默认 \| 0 · 退出$' "$TEST_DIR/warp-domains"
-grep -Eq '^节点标签 +Third$' "$TEST_DIR/warp-domains"
-grep -Eq '^WARP 状态 +独立$' "$TEST_DIR/warp-domains"
-configure_node_warp >"$TEST_DIR/warp-geosite" <<'EOF'
-Third
-2
-1
-openai
-EOF
-grep -Eq '^◆ .*Third WARP geosite +Enter · 默认 \| 0 · 退出$' "$TEST_DIR/warp-geosite"
-configure_node_warp >"$TEST_DIR/warp-egress" <<'EOF'
-Third
-3
-2
-EOF
-grep -Eq '^◆ .*Third WARP 出口 +Enter · 默认 \| 0 · 退出$' "$TEST_DIR/warp-egress"
-[[ "$(node_warp_rule 'Third')" == ipv6:extra.test:openai ]]
-configure_node_warp >/dev/null <<'EOF'
-Third
-2
-2
-openai
-EOF
-[[ "$(node_warp_rule 'Third')" == ipv6:extra.test: ]]
-configure_node_warp >"$TEST_DIR/warp-menu" <<'EOF'
-Third
-1
-1
-aLl
-EOF
-grep -Eq '^Third.*独立$' "$TEST_DIR/warp-menu"
-[[ "$(node_warp_rule 'Third')" == ipv6:all: && "$WARP_DOMAINS" == example.com ]]
-configure_node_warp >/dev/null <<'EOF'
-Third
-1
-1
- NoNe
-EOF
-[[ "$(node_warp_rule 'Third')" == ipv6:: ]]
-configure_node_warp >/dev/null <<'EOF'
-Third
-4
-EOF
-[[ -z "$(node_warp_rule 'Third')" ]]
-configure_node_warp >/dev/null <<'EOF'
-Third
-All
-
-
-EOF
-[[ "$(node_warp_rule 'Third')" == ipv4:all: ]]
-configure_node_warp >/dev/null <<'EOF'
-Third
-1
-2
-None
-EOF
-[[ "$(node_warp_rule 'Third')" == ipv4:: ]]
-configure_node_warp >/dev/null <<'EOF'
-Third
-4
-EOF
-[[ -z "$(node_warp_rule 'Third')" ]]
+tag=Test
+select_node_warp >/dev/null <<<""
+[[ "$node_policy" == 'global|||' ]]
+select_node_warp >/dev/null <<<$'custom\n\n\n'
+[[ "$node_policy" == 'custom|||warp:ipv4' ]]
+select_node_warp warp:ipv4 >/dev/null <<<$'CuStOm\nextra.test\nopenai\nwarp-IPv6'
+[[ "$node_policy" == 'custom|extra.test|openai|warp:ipv6' ]]
+select_node_warp warp:ipv6 extra.test openai >/dev/null <<<$'custom\nALL\n'
+[[ "$node_policy" == 'custom|all||warp:ipv6' ]]
+select_node_warp warp:ipv6 all >/dev/null <<<$'custom\nNone\n\n'
+[[ "$node_policy" == 'custom|||warp:ipv6' ]]
+select_node_warp warp:ipv6 >/dev/null <<<Off
+[[ "$node_policy" == 'off|||' ]]
+select_node_warp >/dev/null <<<GLOBAL
+[[ "$node_policy" == 'global|||' ]]
+if (select_node_warp <<<invalid) >/dev/null 2>&1; then exit 1; fi
+select_node_warp warp:ipv6 a.test,b.test google,openai custom >/dev/null <<<$'\n-A.test,+c.test,b.test\n-google,+github,openai\n'
+[[ "$node_policy" == 'custom|b.test,c.test|openai,github|warp:ipv6' ]]
+select_node_warp warp:ipv6 a.test google custom >/dev/null <<<Global
+[[ "$node_policy" == 'global|||' ]]
+select_node_warp '' '' '' off >/dev/null <<<''
+[[ "$node_policy" == 'off|||' ]]
+for invalid in '|custom|warp:ipv6|a.test|google' '' '|off||' '|global||||' '|custom|ipv4||' '|custom|||' '|off|warp:ipv4||' \
+  '|global||bad.test|' '|custom|all|google|warp:ipv6' '|custom|x,,y||warp:ipv4' '|custom||../bad|warp:ipv4'; do
+  (
+    NODES_CONFIG="$TEST_DIR/bad.nodes"
+    printf 'Bad|vless|/bad|19999|direct%s\n' "$invalid" >"$NODES_CONFIG"
+    if (validate_nodes_config >/dev/null 2>&1); then exit 1; fi
+  )
+done
 brand 'WARP geosite' default 'Long-node-label-1234567890' >"$TEST_DIR/long-title"
 grep -Eq '^◆ .*Long-node-label-1234567890 WARP geosite +Enter · 默认 \| 0 · 退出$' "$TEST_DIR/long-title"
 (
   WARP_ENABLED=0 WARP_IP_FAMILY=ipv6
   apply_runtime_config() { printf 'APPLIED:%s:%s:%s\n' "$WARP_ENABLED" "$WARP_IP_FAMILY" "$2"; }
+  (
+    command() {
+      [[ "${1:-}:${2:-}" != -v:warp-cli ]] || return 1
+      builtin command "$@"
+    }
+    begin_config_change() { printf 'SNAPSHOT\n'; }
+    if (configure_warp <<<$'1\n\n\n\n\nn') >"$TEST_DIR/declined" 2>&1; then exit 1; fi
+    if grep -Eq 'SNAPSHOT|APPLIED:' "$TEST_DIR/declined"; then exit 1; fi
+    configure_warp >"$TEST_DIR/accepted" <<<$'1\n\n\n\n\ny'
+    [[ "$(cat "$TEST_DIR/accepted")" == *'确认安装 Cloudflare WARP 客户端?'*SNAPSHOT*APPLIED:* ]]
+  )
+  warp-cli() { return 0; }
   configure_warp >"$TEST_DIR/warp-enable" <<'EOF'
 1
 
@@ -253,7 +204,7 @@ grep -Eq '^◆ .*Long-node-label-1234567890 WARP geosite +Enter · 默认 \| 0 �
 
 
 EOF
-  grep -Fq 'APPLIED:1:ipv4:prompt' "$TEST_DIR/warp-enable"
+  grep -Fq 'APPLIED:1:ipv6:auto' "$TEST_DIR/warp-enable"
   WARP_ENABLED=0
   configure_warp >"$TEST_DIR/warp-enable" <<'EOF'
 1
@@ -262,7 +213,7 @@ EOF
 
 warp-IPv6
 EOF
-  grep -Fq 'APPLIED:1:ipv6:prompt' "$TEST_DIR/warp-enable"
+  grep -Fq 'APPLIED:1:ipv6:auto' "$TEST_DIR/warp-enable"
 )
 
 WARP_IP_FAMILY=ipv6
@@ -294,7 +245,7 @@ for fn in configure_client_fingerprint configure_warp_egress; do
 done
 # CRUD must preserve literal backslashes as well as JSON serialization.
 list_node_profiles() { :; }
-set_node_warp_rule 'Back\slash' ipv6:private.test:
+sed -i '2s/|global|||$/|custom|private.test||warp:ipv6/' "$NODES_CONFIG"
 edit_node_profile >/dev/null <<'EOF'
 Back\slash
 Back\slash "Edited"
@@ -302,16 +253,17 @@ Back\slash "Edited"
 
 03012
 
+
 EOF
 grep -Fq 'Back\slash "Edited"|vmess|/slash|3012|' "$NODES_CONFIG"
-[[ "$(node_warp_rule 'Back\slash "Edited"')" == ipv6:private.test: ]]
-[[ -z "$(node_warp_rule 'Back\slash')" ]]
+grep -Fq '|custom|private.test||warp:ipv6' "$NODES_CONFIG"
+
 delete_node_profile >/dev/null <<'EOF'
 Back\slash "Edited"
 y
 EOF
 if grep -Fq 'Back\slash "Edited"' "$NODES_CONFIG"; then exit 1; fi
-[[ -z "$(node_warp_rule 'Back\slash "Edited"')" ]]
+
 
 # An active warp-svc can precede availability of its control socket.
 WARP_ENABLED=1

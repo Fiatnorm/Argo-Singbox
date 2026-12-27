@@ -42,19 +42,19 @@ ss() { :; }
 report_runtime_config_failure() { :; }
 wait_for_services() { [[ "${RESTART_FAIL:-0}" != 1 ]]; }
 
-printf 'Backup|vless|/backup|3011|\n' >"$NODES_CONFIG"
+printf 'Backup|vless|/backup|3011||custom|all||warp:ipv6\n' >"$NODES_CONFIG"
 archive="$TEST_DIR/nodes.tar.gz"
 (unset ORIGIN_PORT STATS_API_PORT WARP_ENABLED WARP_PROXY_PORT; backup_restore_menu) \
   <<<"$(printf '1\n%s' "$archive")" >"$TEST_DIR/backup.log"
 [[ -s "$archive" ]]
 
-printf 'Current|vmess|/current|3012|\n' >"$NODES_CONFIG"
+printf 'Current|vmess|/current|3012||global|||\n' >"$NODES_CONFIG"
 write_sing_box_config
 generate_nodes
 cp "$NODES_CONFIG" "$TEST_DIR/original"
 
 mkdir "$TEST_DIR/argo-singbox-nodes-backup"
-printf 'Conflict|trojan|/conflict|18085|\n' >"$TEST_DIR/argo-singbox-nodes-backup/nodes.conf"
+printf 'Conflict|trojan|/conflict|18085||global|||\n' >"$TEST_DIR/argo-singbox-nodes-backup/nodes.conf"
 invalid_archive="$TEST_DIR/conflict.tar.gz"
 tar -C "$TEST_DIR" -czf "$invalid_archive" argo-singbox-nodes-backup
 if (backup_restore_menu) <<<"$(printf '2\n%s' "$invalid_archive")" >"$TEST_DIR/conflict.log" 2>&1; then

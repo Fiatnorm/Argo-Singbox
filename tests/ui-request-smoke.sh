@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
+python_bin=python3
+command -v python3 >/dev/null || python_bin=python
 export UI_LANGUAGE=zh NO_COLOR=1 TERM=dumb
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$ROOT_DIR/argo-singbox.sh"
@@ -7,12 +9,12 @@ TEST_DIR="$(mktemp -d)"
 trap 'rm -rf "$TEST_DIR"' EXIT
 NODES_CONFIG="$TEST_DIR/nodes.conf"
 cat >"$NODES_CONFIG" <<'EOF'
-Default|vless|/one|3011|
-IPv4|vmess|/two|3012|direct:ipv4
-IPv6|trojan|/three|3013|direct:ipv6
-Socks|vmess|/four|3014|socks5://user:pass@192.0.2.123:1080
-Long-node-label-123456789|vless|/long-path-1234567890|3015|http://user:pass@proxy.example.com:8080
-香港节点🚀|trojan|/hong-kong|3016|http://user:pass@192.0.2.125:8080/
+Default|vless|/one|3011||global|||
+IPv4|vmess|/two|3012|direct:ipv4|global|||
+IPv6|trojan|/three|3013|direct:ipv6|global|||
+Socks|vmess|/four|3014|socks5://user:pass@192.0.2.123:1080|global|||
+Long-node-label-123456789|vless|/long-path-1234567890|3015|http://user:pass@proxy.example.com:8080|global|||
+香港节点🚀|trojan|/hong-kong|3016|http://user:pass@192.0.2.125:8080/|global|||
 EOF
 detect_public_ips() { PUBLIC_IPV4=107.173.211.29; PUBLIC_IPV6=2001:db8::1234; }
 public_node_egress_ip() { printf 107.173.211.29; }
@@ -28,7 +30,7 @@ grep -Fq 'Long-node-label-123456789' "$TEST_DIR/list"
 grep -Fq '/long-path-1234567890' "$TEST_DIR/list"
 ! grep -Eq '~|user|pass|IPv4 · direct' "$TEST_DIR/list"
 ! grep -q $'\033' "$TEST_DIR/list"
-python - "$TEST_DIR/list" <<'PY'
+"$python_bin" - "$TEST_DIR/list" <<'PY'
 import pathlib, sys, unicodedata
 lines = pathlib.Path(sys.argv[1]).read_text(encoding='utf-8').splitlines()
 rows = [line for line in lines if ' · ' in line]
@@ -39,7 +41,7 @@ assert len({width(row[:row.index('301')]) for row in rows}) == 1, rows
 assert len({width(row[:row.index(' /')]) for row in rows}) == 1, rows
 PY
 UI_LANGUAGE=en list_node_profiles >"$TEST_DIR/list-en"
-python - "$TEST_DIR/list-en" <<'PY'
+"$python_bin" - "$TEST_DIR/list-en" <<'PY'
 import pathlib, sys, unicodedata
 rows = pathlib.Path(sys.argv[1]).read_text(encoding='utf-8').splitlines()
 def width(text):
@@ -93,13 +95,13 @@ C_BRIGHT_GREEN=GREEN C_BRIGHT_YELLOW=YELLOW C_RESET=RESET
 [[ "$(state_value 'WARP 规则' '已配置 · warp-IPv6 · geosite catchplay')" == *GREEN* ]]
 [[ "$(state_value WARP '未启用 · 可选功能')" == *YELLOW* ]]
 C_BRIGHT_GREEN='' C_BRIGHT_YELLOW='' C_RESET=''
-public_ipv4_details() { printf '173.231.53.138|US|AS18450|WebNX, Inc.'; }
-public_ipv6_details() { printf '2607:f2d8:401b:1177::a|US|AS18450|WebNX, Inc.'; }
+public_ipv4_details() { printf '192.0.2.138|US|AS18450|WebNX, Inc.'; }
+public_ipv6_details() { printf '2001:db8:401b:1177::a|US|AS18450|WebNX, Inc.'; }
 read_traffic_totals() { printf '0|0'; }
 runtime_memory_usage() { printf '1 MiB'; }
 component_version_value() { :; }
 runtime_overview diagnostic >"$TEST_DIR/overview"
-grep -Fq '2607:f2d8:401b:1177::a · US · AS18450 · WebNX, Inc.' "$TEST_DIR/overview"
+grep -Fq '2001:db8:401b:1177::a · US · AS18450 · WebNX, Inc.' "$TEST_DIR/overview"
 # Node labels and protocols keep separate colors; the middle dot is blue.
 C_BRIGHT_BLUE=BLUE C_BRIGHT_GREEN=GREEN
 UUID=11111111-1111-4111-8111-111111111111

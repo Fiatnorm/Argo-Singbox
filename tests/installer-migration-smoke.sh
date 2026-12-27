@@ -18,7 +18,7 @@ systemctl() { [[ "$1" == is-active && "${*: -1}" == sing-box ]]; }
 if (assert_service_names_available >/dev/null 2>&1); then exit 1; fi
 # Only the current backup namespace is accepted; traversal and symlinks fail.
 mkdir -p "$TEST_ROOT/current/argo-singbox-nodes-backup" "$TEST_ROOT/old/ags-nodes-backup"
-printf 'Node|vless|/one|3011|\n' >"$TEST_ROOT/current/argo-singbox-nodes-backup/nodes.conf"
+printf 'Node|vless|/one|3011||global|||\n' >"$TEST_ROOT/current/argo-singbox-nodes-backup/nodes.conf"
 cp "$TEST_ROOT/current/argo-singbox-nodes-backup/nodes.conf" "$TEST_ROOT/old/ags-nodes-backup/nodes.conf"
 tar -czf "$TEST_ROOT/current.tar.gz" -C "$TEST_ROOT/current" argo-singbox-nodes-backup
 tar -czf "$TEST_ROOT/old.tar.gz" -C "$TEST_ROOT/old" ags-nodes-backup
