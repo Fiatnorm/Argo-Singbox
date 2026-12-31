@@ -36,7 +36,7 @@ prompt_install_values >"$TEST_ROOT/first-install" <<'EOF'
 
 
 EOF
-grep -Fq '优选入口 [saas.sin.fan:443]' "$TEST_ROOT/first-install"
+grep -Fq '优选入口 [jsdelivr.com:443]' "$TEST_ROOT/first-install"
 grep -Fq 'Argo 回源端口 [3010]' "$TEST_ROOT/first-install"
 cp "$TEST_ROOT/current/argo-singbox-nodes-backup/nodes.conf" "$NODES_CONFIG"
 printf "%s\n" "SERVER=entry.example.com" "SERVER_PORT=8443" >"$ENV_FILE"

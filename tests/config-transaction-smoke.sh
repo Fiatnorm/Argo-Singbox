@@ -5,6 +5,7 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$ROOT_DIR/argo-singbox.sh"
 TEST_DIR="$(mktemp -d)"
 trap 'rm -rf "$TEST_DIR"' EXIT
+CONFIG_DIR="$TEST_DIR" DATA_DIR="$TEST_DIR"
 ENV_FILE="$TEST_DIR/env" NODES_CONFIG="$TEST_DIR/nodes.conf"
 SING_BOX_CONFIG="$TEST_DIR/sing-box.json" SUB_FILE="$TEST_DIR/subscription.txt" NGINX_CONFIG="$TEST_DIR/nginx.conf"
 config_transaction_files() { printf '%s|600\n' "$ENV_FILE" "$NODES_CONFIG" "$SING_BOX_CONFIG" "$SUB_FILE" "$NGINX_CONFIG"; }
@@ -80,4 +81,9 @@ FAIL_STAGE=tunnel
 begin_config_change
 apply_runtime_config >/dev/null
 [[ "$(cat "$TEST_DIR/systemctl")" == "$(printf 'daemon-reload\nrestart %s' "$ARGO_SERVICE")" ]]
+tar -xOf "$DATA_DIR/last-good.tar" "${ENV_FILE##*/}" | cmp - "$ENV_FILE"
+tar -xOf "$DATA_DIR/last-good.tar" nodes.conf | cmp - "$NODES_CONFIG"
+cp "$DATA_DIR/last-good.tar" "$DATA_DIR/saved.tar"
+if (ENV_FILE="$TEST_DIR/missing" save_last_good) 2>/dev/null; then exit 1; fi
+cmp "$DATA_DIR/saved.tar" "$DATA_DIR/last-good.tar"
 printf '%s\n' CONFIG_TRANSACTION_SMOKE_OK

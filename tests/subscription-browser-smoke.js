@@ -147,7 +147,7 @@ async (page) => {
     const downloadEvent = page.waitForEvent('download');
     await page.locator('.file-download[data-file="raw"]').click();
     const download = await downloadEvent;
-    if (download.suggestedFilename() !== 'raw.txt') throw Error('download filename mismatch');
+    if (download.suggestedFilename() !== (project === 'AGS' ? (project === 'AGS' ? (project === 'AGS' ? (project === 'AGS' ? (project === 'AGS' ? (project === 'AGS' ? 'Argo-Singbox.txt' : 'Argo-Xray.txt') : 'Argo-Xray.txt') : 'Argo-Xray.txt') : 'Argo-Xray.txt') : 'Argo-Xray.txt') : 'Argo-Xray.txt')) throw Error('download filename mismatch');
     await download.delete();
   }
   if(foreignRequests.length)throw Error('unexpected external SVG request');

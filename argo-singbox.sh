@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-VERSION="2026.12.27.05"
+VERSION="2026.12.31.01"
 PROJECT_NAME="Argo-Singbox"
 PROJECT_CODE="AGS"
 SCRIPT_NAME="argo-singbox.sh"
@@ -42,7 +42,7 @@ ARGO_SERVICE="argo-singbox-tunnel"
 TRAFFIC_SERVICE="argo-singbox-traffic"
 TRAFFIC_TIMER="argo-singbox-traffic"
 
-DEFAULT_SERVER="saas.sin.fan"
+DEFAULT_SERVER="jsdelivr.com"
 DEFAULT_SERVER_PORT="443"
 
 DEFAULT_ORIGIN_PORT=3010
@@ -810,6 +810,11 @@ UI_EN=(
   ['配置导入']='Import config'
   ['配置导入已完成']='Configuration import completed'
   ['已恢复原配置, 服务未能恢复运行.']='Previous configuration restored. One or more services failed to recover.'
+  ['无法创建配置快照.']='Could not create a configuration snapshot.'
+  ['无法打开配置锁.']='Could not open the configuration lock.'
+  ['另一个配置操作正在运行.']='Another configuration operation is in progress.'
+  ['与快照不符或快照不可读']='Snapshot differs or is unreadable'
+  ['未能保存上次有效配置']='Could not save the configuration snapshot.'
   ['配置已生效']='Configuration has taken effect'
   ['配置文件中的']='in the configuration file'
   ['配置文件必须是可读的普通文件, 且不能是符号链接: ']='The configuration file must be a readable ordinary file and cannot be a symbolic link:'
@@ -1428,6 +1433,7 @@ is_confirmed() { [[ "${1:-}" =~ ^[Yy]$ ]]; }
 cancel_config_change() {
   [[ -n "${CONFIG_SNAPSHOT:-}" && -d "$CONFIG_SNAPSHOT" ]] && rm -rf "$CONFIG_SNAPSHOT"
   unset CONFIG_SNAPSHOT
+  release_config_lock
   yellow "已取消修改 · 配置未变更"
 }
 cleanup_config_snapshot() {
@@ -2616,8 +2622,8 @@ subscription_index_rows() {
       size='<span data-adaptive="client"></span>'
       bytes_attribute=""
     fi
-    download="${route}.txt"
-    case "$route" in clash) download=clash.yaml ;; sing-box) download=sing-box.json ;; esac
+    download="$PROJECT_NAME.txt"
+    case "$route" in clash) download="$PROJECT_NAME.yaml" ;; sing-box) download="$PROJECT_NAME.json" ;; esac
     printf '<div class="row"><div class="file-cell"><span class="file"><span class="file-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3.5h7l4 4V20H7Z"></path><path d="M14 3.5V8h4M10 12h5M10 15h5"></path></svg></span>%s</span></div><span class="format">%s</span><span class="size"%s>%s</span><button type="button" class="download file-qr" data-file="%s" title="QR" aria-label="QR %s"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM20 14v.01M17 17h3v3h-3zM14 20h.01"/></svg><span class="download-label">QR</span></button><button type="button" class="download file-copy" data-file="%s"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M16 8V3H3v13h5"/></svg><span class="download-label" data-i18n="copy"></span></button><a class="download file-open" href="%s" data-file="%s"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 21H4V3h9l5 5v5M13 3v5h5"></path><path d="M21 16h-6v6M15 16l7 7"></path></svg><span class="download-label" data-i18n="openFile"></span></a><a class="download file-download" data-file="%s" href="%s" download="%s"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M5 17v4h14v-4"/></svg><span class="download-label" data-i18n="download"></span></a></div>' \
       "$route" "$format" "$bytes_attribute" "$size" "$route" "$route" "$route" "$route" "$route" "$route" "$route" "$download"
   done <<EOF
@@ -2631,7 +2637,7 @@ EOF
 
 write_subscription_panel() (
   local panel_temp icon_temp stage template html language selected="$UI_LANGUAGE" modified modified_hidden rows
-  stage="$(mktemp -d "${SUBSCRIPTION_DIR}/.panel.XXXXXX")"
+  stage="$(mktemp -d "${SUBSCRIPTION_DIR}/.panel.XXXXXX")" || return 1
   panel_temp="$stage/index.html"; icon_temp="$stage/favicon.svg"
   trap 'rm -rf "$stage"' EXIT
   # assets/subscription-panel.html is embedded for standalone installs.
@@ -3114,7 +3120,7 @@ PntldmVudC5wcmV2ZW50RGVmYXVsdCgpO2xvY2F0aW9uLmhhc2g9ZS5kYXRhc2V0LnZpZXd9KSk7
 d2luZG93LmFkZEV2ZW50TGlzdGVuZXIoJ2hhc2hjaGFuZ2UnLG5hdmlnYXRlKTtuYXZpZ2F0ZSgp
 Owo8L3NjcmlwdD48L2JvZHk+PC9odG1sPgo=
 HTML
-  )"
+  )" || return 1
   modified_hidden=""
   modified="$(LC_ALL=C date -r "$SUB_FILE" '+%d %b %Y %H:%M:%S %Z' 2>/dev/null)" || modified_hidden=hidden
   rows="$(subscription_index_rows)" || return 1
@@ -3125,11 +3131,11 @@ HTML
     html="${html//@MODIFIED@/$modified}"
     html="${html//@MODIFIED_HIDDEN@/$modified_hidden}"
     html="${html//@ROWS@/$rows}"
-    printf '%s\n' "$html" >"$stage/index.$language.html"
+    printf '%s\n' "$html" >"$stage/index.$language.html" || return 1
   done
-  cp "$stage/index.$selected.html" "$panel_temp"
+  cp "$stage/index.$selected.html" "$panel_temp" || return 1
   # Exact user-supplied assets/singbox-icon.svg, embedded for single-file installs.
-  base64 -d >"$icon_temp" <<'SVG'
+  base64 -d >"$icon_temp" <<'SVG' || return 1
 PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjE0OCA5MCA3
 MjggODIwIj4KICA8ZGVmcz4KICAgIDxsaW5lYXJHcmFkaWVudCBpZD0iYmcyNSIgeDE9IjAiIHkx
 PSIwIiB4Mj0iMCIgeTI9IjEiPgogICAgICA8c3RvcCBvZmZzZXQ9IjAiIHN0b3AtY29sb3I9IiMy
@@ -3217,32 +3223,24 @@ ZD0iTTM2MCAzNTggNjAyLjUgNDk4IiBzdHJva2U9IiMwMDAwMDAiIG9wYWNpdHk9IjAuMjUiIHN0
 cm9rZS13aWR0aD0iNyIgZmlsdGVyPSJ1cmwoI3NvZnQyNSkiIGZpbGw9Im5vbmUiLz4KICA8L2c+
 Cjwvc3ZnPgo=
 SVG
-  chmod 644 "$stage"/*
+  chmod 644 "$stage"/* || return 1
   for html in index.zh.html index.en.html favicon.svg index.html; do
-    mv -f "$stage/$html" "$SUBSCRIPTION_DIR/$html"
+    mv -f "$stage/$html" "$SUBSCRIPTION_DIR/$html" || return 1
   done
 )
 
-generate_subscription_qr() (
-  local route stage
-  stage="$(mktemp -d "${SUBSCRIPTION_DIR}/.qr.XXXXXX")" || return 1
-  trap 'rm -rf -- "$stage"' EXIT
+generate_subscription_qr() {
+  local route
   for route in raw auto base64 clash sing-box; do
-    qrencode -t SVG -o "$stage/$route.svg" "https://${ARGO_DOMAIN}/${UUID}/$route" || return 1
+    qrencode -t SVG -o "$SUBSCRIPTION_DIR/subscription.$route.svg" "https://${ARGO_DOMAIN}/${UUID}/$route" || return 1
   done
-  chmod 644 "$stage"/*.svg || return 1
-  mv -f -- "$stage/auto.svg" "$SUB_AUTO_QR_FILE" || return 1
-  for route in raw base64 clash sing-box; do
-    mv -f -- "$stage/$route.svg" "${SUBSCRIPTION_DIR}/subscription.$route.svg" || return 1
-  done
-)
+}
 
 write_nginx_config() (
   local tag protocol path port socks
   ensure_nodes_config
   validate_environment
   validate_nodes_config
-  write_subscription_panel
   local staged
   staged="$(mktemp "${NGINX_CONFIG}.XXXXXX")" || return 1
   trap 'rm -f -- "$staged"' EXIT
@@ -3254,8 +3252,9 @@ map \$http_upgrade \$ags_ws_connection {
 
 map \$http_user_agent \$ags_subscription_file {
     default ${SUB_BASE64_FILE};
-    ~*(v2rayn|v2rayng|nekobox|nekoray|throne|karing|hiddify|shadowrocket|streisand|loon|quantumult|surge|egern|v2box|foxray|kitsunebi) ${SUB_BASE64_FILE};
-    ~*(clash|mihomo|stash|clash-verge|clashx|flclash|nyanpasu|surfboard) ${SUB_CLASH_FILE};
+    ~*shadowrocket ${SUBSCRIPTION_DIR}/subscription.shadowrocket;
+    ~*(v2rayn|neko|throne|karing|hiddify|streisand|loon|quantumult|surge|egern|v2box|foxray|kitsunebi) ${SUB_BASE64_FILE};
+    ~*(clash|mihomo|stash|nyanpasu|surfboard) ${SUB_CLASH_FILE};
     ~*(sing-box|singbox|sfi|sfa|sfm) ${SUB_SING_BOX_FILE};
 }
 
@@ -3320,12 +3319,17 @@ EOF
     }
 EOF
   done
+  local extension
   while IFS='|' read -r route file media_type; do
+    case "$route" in clash) extension=.yaml ;; sing-box) extension=.json ;; raw|base64) extension=.txt ;; auto) extension="" ;; esac
     cat >>"$staged" <<EOF || return 1
     location = /${UUID}/$route {
         default_type $media_type;
         add_header Profile-Title "base64:QXJnby1TaW5nYm94";
         add_header Profile-Update-Interval 24;
+        add_header Content-Disposition 'inline; filename="$PROJECT_NAME$extension"';
+        add_header Vary User-Agent;
+        add_header Cache-Control "private, no-store";
         alias $file;
     }
 EOF
@@ -3733,17 +3737,49 @@ traffic_statistics_menu() {
   esac
 }
 
-generate_nodes() {
-  local old_umask vmess_json vmess_link tag protocol path port socks encoded_path encoded_tag safe_tag vmess_path first uri_server
+# Keep the generic URI for clients without a protocol-specific encoding.
+write_client_links() {
+  local uri_server="$1"
+  local tag protocol path port socks raw auth cipher rocket=""
+  while read_node tag protocol path port socks; do
+    IFS= read -r raw <&3 || return 1
+    tag="$(uri_encode "$tag")" || return 1
+    case "$protocol" in
+      vless|vmess)
+        cipher=auto
+        [[ "$protocol" != vmess ]] || cipher=aes-128-gcm
+        auth="$(printf '%s:%s@%s:%s' "$cipher" "$UUID" "$uri_server" "$SERVER_PORT" | base64 -w0)" || return 1
+        rocket+="$protocol://$auth?remarks=$tag&obfsParam=$ARGO_DOMAIN&path=$path?ed=2560&obfs=websocket&tls=1&peer=$ARGO_DOMAIN&mux=$MULTIPLEX_ENABLED&alterId=0" ;;
+      trojan)
+        rocket+="trojan://$UUID@$uri_server:$SERVER_PORT?peer=$ARGO_DOMAIN&mux=$MULTIPLEX_ENABLED&plugin=obfs-local;obfs=websocket;obfs-host=$ARGO_DOMAIN;obfs-uri=$path?ed=2560#$tag" ;;
+      *) rocket+="$raw" ;;
+    esac
+    rocket+=$'\n'
+  done <"$NODES_CONFIG" 3<"$NODES_FILE"
+  printf '%s' "$rocket" | base64 -w0 >"$SUBSCRIPTION_DIR/subscription.shadowrocket" || return 1
+}
+
+generate_nodes() (
+  local vmess_json vmess_link tag protocol path port socks encoded_path encoded_tag safe_tag vmess_path first uri_server
   local node_udp node_network node_clash_multiplex
   local clash_early_data clash_multiplex sing_box_early_data sing_box_multiplex brutal_value
-  ensure_nodes_config
-  validate_environment
-  validate_nodes_config
+  ensure_nodes_config || return 1
+  validate_environment || return 1
+  validate_nodes_config || return 1
   detect_tcp_brutal
   brutal_value="$(tcp_brutal_config_value)"
-  old_umask="$(umask)"
+  # Keep the current files readable until all new formats are complete.
+  local published="$SUBSCRIPTION_DIR" links="$NODES_FILE" count=0
   umask 077
+  local build_dir
+  build_dir="$(mktemp -d "$published/.build.XXXXXX")" || return 1
+  trap 'rm -rf -- "$build_dir"' EXIT
+  SUBSCRIPTION_DIR="$build_dir"
+  NODES_FILE="$SUBSCRIPTION_DIR/.nodes"
+  SUB_FILE="$SUBSCRIPTION_DIR/subscription.txt"
+  SUB_BASE64_FILE="$SUBSCRIPTION_DIR/subscription.base64"
+  SUB_CLASH_FILE="$SUBSCRIPTION_DIR/subscription.clash.yaml"
+  SUB_SING_BOX_FILE="$SUBSCRIPTION_DIR/subscription.sing-box.json"
   uri_server="$SERVER"
   [[ "$uri_server" == *:* ]] && uri_server="[${uri_server}]"
   clash_early_data=', max-early-data: 2560, early-data-header-name: Sec-WebSocket-Protocol'
@@ -3757,6 +3793,7 @@ generate_nodes() {
   sing_box_early_data=',"max_early_data":2560,"early_data_header_name":"Sec-WebSocket-Protocol"'
   : >"$NODES_FILE"
   while read_node tag protocol path port socks; do
+    ((++count))
     encoded_path="%2F${path#/}"
     encoded_tag="$(uri_encode "$tag")"
     safe_tag="$(json_escape "$tag")"
@@ -3773,11 +3810,47 @@ generate_nodes() {
         printf 'vmess://%s\n' "$vmess_link" >>"$NODES_FILE" ;;
     esac
   done <"$NODES_CONFIG"
-  chmod 600 "$NODES_FILE"
+  ((count > 0)) && [[ "$(wc -l <"$NODES_FILE")" == "$count" ]] || return 1
+  chmod 600 "$NODES_FILE" || return 1
   install -m 644 "$NODES_FILE" "$SUB_FILE" || return 1
   base64 -w 0 "$NODES_FILE" >"$SUB_BASE64_FILE" || return 1
+  write_client_links "$uri_server" || return 1
   generate_subscription_qr || return 1
-  printf 'proxies:\n' >"$SUB_CLASH_FILE"
+  local ipv6=true strategy=prefer_ipv4
+  case "${OUTBOUND_IP_FAMILY:-auto}" in
+    ipv4) ipv6=false; strategy=ipv4_only ;;
+    ipv6) strategy=prefer_ipv6 ;;
+  esac
+  # An IPv6 entry still needs transport even when client DNS suppresses AAAA.
+  local transport_ipv6=$ipv6
+  [[ "$SERVER" != *:* ]] || transport_ipv6=true
+  cat >"$SUB_CLASH_FILE" <<EOF || return 1
+mixed-port: 7890
+allow-lan: false
+mode: rule
+ipv6: $transport_ipv6
+tun:
+  enable: false
+  auto-route: true
+  auto-detect-interface: true
+  strict-route: true
+  dns-hijack: [any:53, tcp://any:53]
+dns:
+  enable: true
+  ipv6: $ipv6
+  respect-rules: true
+  enhanced-mode: fake-ip
+  fake-ip-range6: fc00::/18
+  fake-ip-filter: ["+.lan", "+.local", "localhost", "rule-set:ads"]
+  default-nameserver: ["https://223.5.5.5/dns-query"]
+  proxy-server-nameserver: &domestic ["https://1.12.12.12/dns-query#DIRECT", "https://223.5.5.5/dns-query#DIRECT"]
+  direct-nameserver: *domestic
+  nameserver-policy:
+    "rule-set:ads": "rcode://success"
+    "rule-set:cn": *domestic
+  nameserver: ["https://8.8.8.8/dns-query#PROXY", "https://1.1.1.1/dns-query#PROXY"]
+proxies:
+EOF
   while read_node tag protocol path port socks; do
     safe_tag="$(json_escape "$tag")"
     node_udp=true; node_clash_multiplex="$clash_multiplex"
@@ -3798,8 +3871,31 @@ generate_nodes() {
   while read_node tag protocol path port socks; do
     printf '      - "%s"\n' "$(json_escape "$tag")"
   done <"$NODES_CONFIG" >>"$SUB_CLASH_FILE"
-  printf 'rules:\n  - MATCH,PROXY\n' >>"$SUB_CLASH_FILE"
+  cat >>"$SUB_CLASH_FILE" <<EOF || return 1
+rule-providers:
+  ads: {type: http, behavior: domain, format: mrs, interval: 86400, url: https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/category-ads-all.mrs}
+  cn: {type: http, behavior: domain, format: mrs, interval: 86400, url: https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/cn.mrs}
+  cnip: {type: http, behavior: ipcidr, format: mrs, interval: 86400, url: https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geoip/cn.mrs}
+rules:
+  - DOMAIN-SUFFIX,lan,DIRECT
+  - DOMAIN-SUFFIX,local,DIRECT
+  - DOMAIN,localhost,DIRECT
+  - RULE-SET,ads,REJECT
+  - RULE-SET,cn,DIRECT
+  - IP-CIDR,0.0.0.0/8,DIRECT,no-resolve
+  - IP-CIDR,10.0.0.0/8,DIRECT,no-resolve
+  - IP-CIDR,172.16.0.0/12,DIRECT,no-resolve
+  - IP-CIDR,192.168.0.0/16,DIRECT,no-resolve
+  - IP-CIDR,127.0.0.0/8,DIRECT,no-resolve
+  - IP-CIDR,169.254.0.0/16,DIRECT,no-resolve
+  - IP-CIDR6,::1/128,DIRECT,no-resolve
+  - IP-CIDR6,fc00::/7,DIRECT,no-resolve
+  - IP-CIDR6,fe80::/10,DIRECT,no-resolve
+  - RULE-SET,cnip,DIRECT,no-resolve
+  - MATCH,PROXY
+EOF
 
+  [[ "$(grep -c '^  - {name:' "$SUB_CLASH_FILE")" == "$count" ]] || return 1
   printf '{"outbounds":[' >"$SUB_SING_BOX_FILE"
   first=1
   while read_node tag protocol path port socks; do
@@ -3824,21 +3920,30 @@ generate_nodes() {
   done <"$NODES_CONFIG"
   printf ']}\n' >>"$SUB_SING_BOX_FILE"
   local pretty_temp
-  pretty_temp="$(mktemp "${SUBSCRIPTION_DIR}/.sing-box.XXXXXX")"
-  if ! jq --indent 2 '
+  pretty_temp="$SUBSCRIPTION_DIR/.client.json"
+  if ! jq --indent 2 --argjson expected "$count" --arg strategy "$strategy" '
+    if (.outbounds | length) != $expected then error("Incomplete subscription") else . end |
     .outbounds as $nodes | ($nodes | map(.tag)) as $tags |
     {
       log: {level: "warn", timestamp: true},
       ntp: {enabled: true, server: "time.cloudflare.com", server_port: 123, interval: "30m", domain_resolver: "local"},
+      experimental: {cache_file: {enabled: true}},
       dns: {
         servers: [
-          {type: "local", tag: "local"},
-          {type: "https", tag: "remote", server: "1.1.1.1", server_port: 443, path: "/dns-query", detour: "PROXY"}
+          {type: "local", tag: "lan"},
+          {type: "https", tag: "local", server: "223.5.5.5", path: "/dns-query"},
+          {type: "https", tag: "remote", server: "1.1.1.1", path: "/dns-query", detour: "PROXY"},
+          {type: "fakeip", tag: "fake", inet4_range: "198.18.0.0/15", inet6_range: "fc00::/18"}
         ],
-        rules: [{domain_suffix: ["local", "lan"], action: "route", server: "local"}],
-        final: "remote", strategy: "prefer_ipv4"
+        rules: [
+          {rule_set: "ads", action: "reject"},
+          {domain_suffix: ["local", "lan", "localhost"], action: "route", server: "lan"},
+          {rule_set: "cn", action: "route", server: "local"},
+          {query_type: ["A", "AAAA"], action: "route", server: "fake"}
+        ],
+        final: "remote", strategy: $strategy
       },
-      inbounds: [{type: "tun", tag: "tun-in", address: ["172.19.0.1/30", "fdfe:dcba:9876::1/126"], mtu: 1500, auto_route: true, strict_route: true, stack: "mixed"}],
+      inbounds: [{type: "tun", tag: "tun-in", address: (["172.19.0.1/30"] + (if $strategy == "ipv4_only" then [] else ["fdfe:dcba:9876::1/126"] end)), mtu: 1500, auto_route: true, strict_route: true, stack: "mixed"}],
       outbounds: ($nodes + [
         {type: "selector", tag: "PROXY", outbounds: (["AUTO"] + $tags + ["DIRECT"]), default: $tags[0], interrupt_exist_connections: true},
         {type: "urltest", tag: "AUTO", outbounds: $tags, url: "https://www.gstatic.com/generate_204", interval: "3m", tolerance: 50},
@@ -3846,10 +3951,19 @@ generate_nodes() {
       ]),
       route: {
         auto_detect_interface: true, default_domain_resolver: "local",
+        rule_set: ([
+          ["ads", "geosite/category-ads-all"], ["cn", "geosite/cn"], ["cnip", "geoip/cn"]
+        ] | map({type: "remote", tag: .[0], format: "binary", update_interval: "1d",
+          url: ("https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@sing/geo/" + .[1] + ".srs")})),
         rules: [
+          {port: 53, action: "hijack-dns"},
           {action: "sniff"},
           {protocol: "dns", action: "hijack-dns"},
-          {ip_is_private: true, action: "route", outbound: "DIRECT"}
+          {rule_set: "ads", action: "reject"},
+          {domain_suffix: ["local", "lan", "localhost"], action: "route", outbound: "DIRECT"},
+          {rule_set: "cn", action: "route", outbound: "DIRECT"},
+          {ip_is_private: true, action: "route", outbound: "DIRECT"},
+          {rule_set: "cnip", action: "route", outbound: "DIRECT"}
         ], final: "PROXY"
       }
     }
@@ -3857,11 +3971,12 @@ generate_nodes() {
     rm -f "$pretty_temp"
     return 1
   fi
-  mv -f "$pretty_temp" "$SUB_SING_BOX_FILE"
-  chmod 644 "$SUB_BASE64_FILE"
-  chmod 644 "$SUB_CLASH_FILE" "$SUB_SING_BOX_FILE"
-  umask "$old_umask"
-}
+  mv -f "$pretty_temp" "$SUB_SING_BOX_FILE" || return 1
+  chmod 644 "$SUBSCRIPTION_DIR"/subscription.* || return 1
+  write_subscription_panel || return 1
+  mv -fT -- "$NODES_FILE" "$links" || return 1
+  mv -f -- "$SUBSCRIPTION_DIR"/* "$published/"
+)
 
 create_local_command() {
   local source_script="${1:-$0}"
@@ -4290,6 +4405,7 @@ install_project() {
   fi
   sync_argo_domain
   if health_check; then
+    save_last_good || yellow "未能保存上次有效配置"
     green "${PROJECT_NAME} 安装完成, 服务检查通过."
   else
     yellow "安装已完成, 但服务检查未全部通过; 请修复后再使用节点."
@@ -4324,7 +4440,7 @@ install_menu() {
 config_transaction_files() {
   printf '%s|600\n' "$ENV_FILE" "$NODES_CONFIG" "$NODES_FILE"
   runtime_config_files
-  printf '%s|644\n' "$SUB_FILE" "$SUB_BASE64_FILE" "$SUB_CLASH_FILE" "$SUB_SING_BOX_FILE" "$SUB_AUTO_QR_FILE" \
+  printf '%s|644\n' "$SUB_FILE" "$SUB_BASE64_FILE" "$SUBSCRIPTION_DIR"/subscription.shadowrocket "$SUB_CLASH_FILE" "$SUB_SING_BOX_FILE" "$SUB_AUTO_QR_FILE" \
     "$SUBSCRIPTION_DIR"/subscription.{raw,base64,clash,sing-box}.svg \
     "${SUBSCRIPTION_DIR}/index.html" "${SUBSCRIPTION_DIR}/favicon.svg" \
     "${SUBSCRIPTION_DIR}/index.zh.html" "${SUBSCRIPTION_DIR}/index.en.html"
@@ -4337,10 +4453,27 @@ runtime_config_files() {
   printf '%s|644\n' "$NGINX_CONFIG"
 }
 
+restore_subscription_file() {
+  local previous="$1" target="$2" tmp
+  cmp -s -- "$previous" "$target" && return 0
+  tmp="$(mktemp "$SUBSCRIPTION_DIR/.restore.XXXXXX")" || return 1
+  if install -m 644 "$previous" "$tmp" && mv -fT -- "$tmp" "$target"; then return 0; fi
+  rm -f -- "$tmp"
+  return 1
+}
+
+release_config_lock() {
+  [[ -n "${CONFIG_LOCK_FD:-}" ]] || return 0
+  exec {CONFIG_LOCK_FD}>&-
+  unset CONFIG_LOCK_FD
+}
+
 begin_config_change() {
   local file mode
-  [[ -z "${CONFIG_SNAPSHOT:-}" || ! -d "$CONFIG_SNAPSHOT" ]] || die "配置事务已经开始."
-  CONFIG_SNAPSHOT="$(mktemp -d)"
+  [[ -z "${CONFIG_SNAPSHOT:-}" ]] || die "另一个配置操作正在运行."
+  exec {CONFIG_LOCK_FD}>"$DATA_DIR/config.lock" || die "无法打开配置锁."
+  flock -n "$CONFIG_LOCK_FD" || die "另一个配置操作正在运行."
+  CONFIG_SNAPSHOT="$(mktemp -d)" || die "无法创建配置快照."
   while IFS='|' read -r file mode; do
     [[ -e "$file" ]] || continue
     if [[ ! -f "$file" || -L "$file" ]] || ! cp -a -- "$file" "$CONFIG_SNAPSHOT/"; then
@@ -4355,6 +4488,10 @@ restore_config_snapshot() {
   while IFS='|' read -r file mode; do
     name="${file##*/}"
     if [[ -f "$snapshot/$name" ]]; then
+      if [[ "$file" == "$SUBSCRIPTION_DIR/"* ]]; then
+        restore_subscription_file "$snapshot/$name" "$file" || failed=1
+        continue
+      fi
       if [[ "$file" == /etc/systemd/system/* ]] && cmp -s -- "$snapshot/$name" "$file"; then continue; fi
       install -m "$mode" "$snapshot/$name" "$file" || failed=1
     else
@@ -4432,6 +4569,17 @@ check_changed_listeners() {
   done < <(printf '%s\n' "$((10#$ORIGIN_PORT))" "$((10#$STATS_API_PORT))" "$current")
 }
 
+save_last_good() {
+  local tmp
+  tmp="$(mktemp "$DATA_DIR/.last-good.XXXXXX")" || return 1
+  if tar -C "$CONFIG_DIR" -cf "$tmp" "${ENV_FILE##*/}" nodes.conf &&
+    mv -fT "$tmp" "$DATA_DIR/last-good.tar"; then
+    return 0
+  fi
+  rm -f -- "$tmp"
+  return 1
+}
+
 apply_runtime_config() {
   local snapshot="${CONFIG_SNAPSHOT:-}"
   local success_message="${1:-配置已生效}" warp_mode="${2:-}"
@@ -4493,6 +4641,8 @@ apply_runtime_config() {
   if ((applied)); then
     cleanup_config_snapshot
     unset CONFIG_SNAPSHOT
+    save_last_good || yellow "未能保存上次有效配置"
+    release_config_lock
     green "$success_message"
     return 0
   fi
@@ -5488,6 +5638,18 @@ plain_safe_journal() {
   fi
 }
 
+check_last_good() {
+  local archive="$DATA_DIR/last-good.tar" file changed=0
+  [[ -f "$archive" ]] || return 0
+  for file in "$ENV_FILE" "$NODES_CONFIG"; do
+    if ! tar -xOf "$archive" "${file##*/}" 2>/dev/null | cmp -s - "$file"; then
+      state_value "${file##*/}" "与快照不符或快照不可读"
+      changed=1
+    fi
+  done
+  return "$changed"
+}
+
 doctor() {
   local failed=0 error_count=0 token_in_unit=0 warp_target directory mode warnings=0
   require_root
@@ -5498,6 +5660,7 @@ doctor() {
   key_value "节点文件" "$NODES_FILE"
   key_value "管理命令" "${COMMAND_NAME} / ${COMMAND_NAME_UPPER}"
   section "配置检查"
+  check_last_good || ((warnings+=1))
   if (validate_nodes_config) && valid_uuid "$UUID" && valid_argo_token "$ARGO_TOKEN" &&
     [[ -n "$ARGO_DOMAIN" ]]; then
     state_value "AGS 配置" "已通过"
@@ -5510,14 +5673,13 @@ doctor() {
   [[ -f "/etc/systemd/system/${ARGO_SERVICE}.service" ]] &&
     grep -Fq -- "--token ${ARGO_TOKEN}" "/etc/systemd/system/${ARGO_SERVICE}.service" && token_in_unit=1
   if ((token_in_unit)); then state_value "Argo Token" "已通过 · 服务文件一致"; else state_value "Argo Token" "失败 · 服务文件未同步"; failed=1; ((error_count+=1)); fi
-  if [[ "$WARP_ENABLED" == "1" ]]; then
-    if systemctl is-active --quiet warp-svc &&
-      ss -lntH "sport = :${WARP_PROXY_PORT}" | grep -q .; then
-      state_value "WARP" "已通过 · 127.0.0.1:${WARP_PROXY_PORT}"
-    else
-      state_value "WARP" "失败 · 服务或端口异常"
-      failed=1; ((error_count+=1))
-    fi
+  if [[ "$WARP_ENABLED" != 1 ]]; then
+    state_value "WARP" "未启用 · 可选功能"
+  elif ! warp_proxy_listening; then
+    state_value "WARP" "失败 · 服务或端口异常"
+    failed=1; ((error_count+=1))
+  else
+    state_value "WARP" "已通过 · 127.0.0.1:${WARP_PROXY_PORT}"
     warp_target="${WARP_DOMAINS%%,*}"
     if [[ -z "$warp_target" ]]; then
       state_value "WARP 规则" "已配置 · warp-${WARP_IP_FAMILY/ipv/IPv} · geosite ${WARP_GEOSITES}"
@@ -5528,8 +5690,6 @@ doctor() {
       state_value "WARP 目标" "失败 · ${warp_target} 不可达"
       failed=1; ((error_count+=1))
     fi
-  else
-    state_value "WARP" "未启用 · 可选功能"
   fi
   state_value "h2mux" "$(multiplex_status)"
   detect_tcp_brutal

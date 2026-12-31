@@ -49,7 +49,22 @@ touch -t 200001010000 "$unit"
 unit_time="$(stat -c %Y "$unit")"
 generate_nodes
 : >"$sandbox/actions"
+(
+  flock() { return 1; }
+  if (begin_config_change) >"$sandbox/busy-lock" 2>&1; then exit 1; fi
+  grep -Fq '另一个配置操作正在运行.' "$sandbox/busy-lock"
+)
 reapply_config
+[[ -z "${CONFIG_LOCK_FD:-}" ]]
+check_last_good
+(
+  mkdir "$sandbox/edited"
+  cp "$ENV_FILE" "$sandbox/edited/${ENV_FILE##*/}"
+  printf '# fixture-secret\n' >>"$sandbox/edited/${ENV_FILE##*/}"
+  if ENV_FILE="$sandbox/edited/${ENV_FILE##*/}" check_last_good >"$sandbox/drift"; then exit 1; fi
+  grep -Fq "${ENV_FILE##*/}" "$sandbox/drift"
+  ! grep -Fq 'fixture-secret' "$sandbox/drift"
+)
 [[ "$(stat -c %Y "$unit")" == "$unit_time" ]]
 [[ ! -s "$sandbox/actions" ]]
 jq -e '[.inbounds[].tag] == ["Last","First"] and all(.route.rules[]; .outbound != "warp")' "$SING_BOX_CONFIG" >/dev/null

@@ -99,6 +99,15 @@ WARP_DOMAINS=""
 
 write_sing_box_config
 generate_nodes
+# A late renderer failure must not expose any candidate files.
+(
+  before="$(sha256sum "$NODES_FILE" "$SUBSCRIPTION_DIR"/*)"
+  SERVER=changed.example.org
+  write_subscription_panel() { return 1; }
+  if generate_nodes; then exit 1; fi
+  [[ "$(sha256sum "$NODES_FILE" "$SUBSCRIPTION_DIR"/*)" == "$before" ]]
+  ! compgen -G "$SUBSCRIPTION_DIR/.build.*" >/dev/null
+)
 
 if command -v node >/dev/null 2>&1; then
 node - "$SING_BOX_CONFIG" <<'NODE'
@@ -218,6 +227,21 @@ grep -Fq "Modified · <time>$(LC_ALL=C date -r "$SUB_FILE" '+%d %b %Y %H:%M:%S %
 [[ "$(grep -o 'class="download file-qr"' "$PANEL_FILE" | wc -l)" == 5 ]]
 [[ "$(grep -Fc 'add_header Profile-Title "base64:QXJnby1TaW5nYm94";' "$NGINX_CONFIG")" == 5 ]]
 [[ "$(grep -Fc 'add_header Profile-Update-Interval 24;' "$NGINX_CONFIG")" == 5 ]]
+grep -Fq "filename=\"$PROJECT_NAME.yaml\"" "$NGINX_CONFIG"
+grep -Fq "filename=\"$PROJECT_NAME.json\"" "$NGINX_CONFIG"
+grep -Fq '~*shadowrocket ' "$NGINX_CONFIG"
+base64 -d "$SUBSCRIPTION_DIR/subscription.shadowrocket" >"$DATA_DIR/rocket.txt"
+grep -Fq 'obfs=websocket' "$DATA_DIR/rocket.txt"
+grep -Fq '"rule-set:ads": "rcode://success"' "$SUB_CLASH_FILE"
+grep -Fq 'RULE-SET,cnip,DIRECT,no-resolve' "$SUB_CLASH_FILE"
+grep -Fq 'https://1.1.1.1/dns-query#PROXY' "$SUB_CLASH_FILE"
+jq -e '
+  .dns.final == "remote" and .route.final == "PROXY" and
+  any(.dns.servers[]; .type == "https" and .detour == "PROXY") and
+  any(.dns.servers[]; .type == "fakeip") and
+  [.route.rule_set[].tag] == ["ads","cn","cnip"] and
+  all(.route.rules[]; .action != "resolve")
+' "$SUB_SING_BOX_FILE" >/dev/null
 for route in raw auto base64 clash sing-box; do
   grep -Fq "location = /${UUID}/$route-qr.svg {" "$NGINX_CONFIG"
   grep -Fq '<svg' "$SUBSCRIPTION_DIR/subscription.$route.svg"
@@ -279,7 +303,7 @@ if [[ -n "${SUBSCRIPTION_PREVIEW_FILE:-}" ]]; then
   install -m 644 "$SUB_CLASH_FILE" "$preview_dir/clash"
   install -m 644 "$SUB_SING_BOX_FILE" "$preview_dir/sing-box"
 fi
-grep -Fq "~*(clash|mihomo|stash|clash-verge|clashx|flclash|nyanpasu|surfboard) ${SUB_CLASH_FILE};" "$NGINX_CONFIG"
+grep -Fq "~*(clash|mihomo|stash|nyanpasu|surfboard) ${SUB_CLASH_FILE};" "$NGINX_CONFIG"
 grep -Fq "~*(sing-box|singbox|sfi|sfa|sfm) ${SUB_SING_BOX_FILE};" "$NGINX_CONFIG"
 ! grep -Eq 'clash-full|sing-box-full|clash-provider' "$NGINX_CONFIG"
 ! grep -Fq 'location = /ags-sub' "$NGINX_CONFIG"

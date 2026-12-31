@@ -6,6 +6,13 @@
 - 安装根目录为 `/etc/argo-singbox`。主配置和核心配置在 `config/argo-singbox.env` 和 `config/sing-box.json`。Nginx 配置为 `/etc/nginx/conf.d/argo-singbox.conf`。systemd 单元使用 `argo-singbox-{core,tunnel,traffic}` 前缀。
 - 用户入口见 [README.md](README.md)，界面约定见 [TERMINAL_UI_DESIGN.md](TERMINAL_UI_DESIGN.md)。面板源文件在 `assets/`，通过 `python scripts/embed-panel.py` 同步至安装脚本。`reference/sba/` 仅供对照，除非明确要求更新，否则保持只读。
 
+## 订阅与配置事务
+
+- 默认入口 `jsdelivr.com:443`。保留五个公开入口，按客户端分配内容。面板与响应头使用项目名，更新间隔 24 小时。
+- Mihomo 和 Sing-box 共用广告、大陆域名和大陆 IP 三类规则。公网 DNS 用 DoH，禁止为 IP 分流预解析域名。验证三种地址族和 HTTP 出站限制。
+- 配置事务使用非阻塞 `flock`，持锁至快照保存或回滚结束。订阅在同目录暂存，核对节点数后逐文件原子替换。客户端专用文件也要回滚。
+- 安装检查或配置应用成功后才替换 `data/last-good.tar`（600）。只收录主配置和节点。诊断仅提示差异文件名，不覆盖手改内容。
+
 ## 行为约定
 
 - 服务端仅生成 VLESS、VMess、Trojan WS。`nodes.conf` 统一使用九字段 `标签|协议|路径|端口|节点出站|WARP模式|WARP域名|WARP分类|WARP地址族`，变更前校验现有文件。端口按十进制判重，与其他节点、回源、Clash API 或已启用的 WARP SOCKS5 端口不得冲突。转义节点标签并保留 `PROXY`、`AUTO`、`DIRECT` 组名。
@@ -13,7 +20,7 @@
 - 保留原始、Base64、Clash/Mihomo、Sing-box 和自适应订阅。优选入口省略端口时用 `443`。Chrome（默认）和 Firefox 指纹同步到 URI 与结构化订阅。Sing-box 使用 `domain_resolver`，客户端订阅含 TUN、DNS、路由、代理组和直接拨号的内置 NTP。
 - WS 默认启用 h2mux 与 padding。关闭 h2mux 时同步关闭 TCP Brutal。TCP Brutal 仅在模块可用且已启用时生效，服务端与两类结构化订阅同步开关和带宽。
 - TCP Brutal 安装预检 Linux 4.9 下限、WSL/容器、当前模块目录、`CONFIG_MODULES`、APT、DKMS 和 `linux-headers-$(uname -r)`。精确头文件不可用时中止当前安装。Debian 可说明磁盘、服务、重启和 SSH 影响，分别确认安装发行版内核及立即重启，默认均拒绝。启动新内核后重新安装。官方 DKMS 安装器和模块包分别固定版本与 SHA256，以本地包安装，加载模块成功后再生成配置。
-- 公网查询先检查各地址族的路由与源地址，再按地址族优先查询 GeoJS，失败时回退到 ident.me，并在当前进程缓存。流量仅取 Clash API `/connections` 顶层 `uploadTotal` / `downloadTotal`，用 SQLite 保存全局累计和进程基线。每分钟及停止前采集，重启、计数回退和手动重置后重建基线。
+- 公网 IP 按地址族检查路由和源地址，GeoJS 失败再查 ident.me，进程内缓存。流量仅取 Clash API `/connections` 顶层 `uploadTotal` / `downloadTotal`，用 SQLite 保存全局累计和进程基线。每分钟及停止前采集，重启、计数回退和手动重置后重建基线。
 - 保留安装、更新、诊断、备份恢复及卸载。仅恢复当前 AGS 节点归档。旧命名空间、目录、服务和历史归档需人工处理，禁止自动接管或清理 `/etc/afs` 等外部位置。
 - 管理命令与公开单字母参数支持大小写，包括 `AGS -I -F 文件`。语言通过 `ags -l` 或控制中心 11 设置，独立保存在 `config/language`，配置导入不得覆盖。
 

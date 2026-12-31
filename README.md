@@ -1,4 +1,4 @@
-# Argo-Singbox · AGS v2026.12.27.05
+# Argo-Singbox · AGS v2026.12.31.01
 
 Argo-Singbox 用于在 Debian 或 Ubuntu 上部署和管理 Cloudflare Tunnel 节点。脚本安装官方 Sing-box 和 cloudflared，通过 Nginx 回源，从 `ags` 菜单管理节点、订阅和服务。
 
@@ -6,7 +6,6 @@ Argo-Singbox 用于在 Debian 或 Ubuntu 上部署和管理 Cloudflare Tunnel �
 
 - **系统**：使用 systemd 的 Debian / Ubuntu，支持 amd64 和 arm64。
 - **隧道与协议**：使用 Token 的固定 Cloudflare Tunnel，支持 VLESS、VMess 和 Trojan WebSocket。
-- **订阅**：原始节点链接、Base64、Clash/Mihomo、Sing-box 和按客户端识别的自适应订阅。
 - **管理**：支持节点独立出站、WARP 分流、全局累计流量、节点备份和中英文界面。
 
 ## 安装与管理
@@ -26,7 +25,7 @@ Argo-Singbox 用于在 Debian 或 Ubuntu 上部署和管理 Cloudflare Tunnel �
      bash argo-singbox.sh -i
    ```
 
-3. 选择「1 本地安装」，输入公开主机名和 Tunnel Token。优选入口默认 `saas.sin.fan:443`，回源端口默认 `3010`。安装完成后运行 `ags -x` 检查服务，再运行 `ags -n` 获取订阅。
+3. 选择「1 本地安装」，输入公开主机名和 Tunnel Token。优选入口默认 `jsdelivr.com:443`，回源端口默认 `3010`。安装完成后运行 `ags -x` 检查服务，再运行 `ags -n` 获取订阅。
 
 ### 使用配置文件
 
@@ -52,10 +51,28 @@ ags -f /path/to/argo-singbox.env
 
 ## 节点与订阅
 
-订阅和终端列表按 `nodes.conf` 的行顺序显示。调换行即可排序，无需改端口。
+运行 `ags -n`，复制自适应订阅到客户端。默认名称为 `Argo-Singbox`，默认每 24 小时更新一次（需客户端支持）。识别有误时请手选格式。
 
-- **管理节点**：运行 `ags -c` 添加、修改或删除节点，保存后同步订阅。节点出站可选直连、指定 IPv4/IPv6 直连、HTTP CONNECT（仅 TCP）或 SOCKS5。
-- **导入客户端**：客户端收到订阅名称 `Argo-Singbox` 和 24 小时更新间隔。从 `ags -n` 复制与客户端匹配的订阅链接，粘贴到客户端的订阅导入页面。也可打开订阅面板，在 Status 页检查链接和格式。Sing-box 订阅包含 TUN、DNS 和路由，启用 TUN 需要客户端平台支持和相应权限。
+| 客户端 | 自适应返回内容 |
+| --- | --- |
+| Mihomo、Clash Verge Rev、Stash | Clash YAML，完整规则需要支持 MRS 的 Mihomo 内核 |
+| Sing-box、SFA、SFI、SFM | Sing-box JSON，含 TUN、DNS 和路由 |
+| v2rayN、Throne、Neko、Shadowrocket | 按客户端生成的 Base64 节点 |
+| 其他客户端 | 通用 Base64，也可手动复制原始链接 |
+
+### 客户端分流
+
+Mihomo 和 Sing-box 完整配置首次启动需下载 MetaCubeX 规则。仅导入节点时，分流和 DNS 由客户端设置。
+
+- **绕过大陆**　拦截常见广告，局域网、大陆域名和大陆 IP 直连，其余走代理。按域名匹配时不额外解析 IP（AsIs）。
+- **DNS**　大陆域名和节点地址用直连 DoH，其他公网域名优先用 FakeIP，远程 DoH 走代理。接管系统 DNS 需启用并授权 TUN。应用自带的加密 DNS 可能绕过这些规则。
+- **IPv6**　全局直连选 IPv4 时不返回 AAAA，仍支持 IPv6 入口。自动和 IPv6 模式允许双栈。WARP 地址族单独设置。
+
+### 节点管理
+
+节点按 `nodes.conf` 行顺序显示。支持 UDP 的节点默认启用 UDP，HTTP 出站仅支持 TCP。
+
+- **管理节点**：运行 `ags -c` 添加、修改或删除节点，保存后同步订阅。
 - **传输设置**：默认启用带 padding 的 h2mux。可在配置中心调整多路复用和客户端指纹。TCP Brutal 依赖 h2mux 和当前内核的 `brutal` 模块。
 
 优选入口或客户端指纹修改只更新订阅。核心配置变化会重启 Sing-box，原核心连接会断开。Cloudflare Tunnel 仅在隧道服务配置变化时重启。
@@ -93,20 +110,15 @@ US02|vless|/us02|10004|direct|custom|all||warp:ipv6
 
 同机部署 AGS 和 AGX 时，回源、节点和统计端口不能互相占用。两者共用同一个 WARP 客户端，启用时请填写相同的代理端口（默认 `40000`）。
 
-## 流量统计与备份
+## 流量、备份与恢复
 
-`ags -t` 显示全局累计上传量和下载量。`ags -k` 导出或恢复节点列表。若需迁移完整配置与历史数据，请另行保存 `argo-singbox.env`、`language` 和 `traffic.db`。节点备份包含各节点的 WARP 设置。
+- `ags -t` 查看累计上传和下载流量，重启后保留历史。
+- `ags -k` 备份或恢复节点及其 WARP 设置。迁移时另存 `config/argo-singbox.env`、`config/language` 和 `data/traffic.db`。
+- `ags -x` 比较当前文件与上次成功配置。仅修改注释也会触发提醒。
 
-## 项目结构
+同一项目一次只能应用一项配置变更。订阅生成期间仍可读取旧文件。重载失败时，先修正手改内容，再运行 `ags -r` 选择 1。
 
-| 仓库路径 | 内容 |
-| --- | --- |
-| [argo-singbox.sh](argo-singbox.sh) | 安装与管理入口 |
-| [argo-singbox.env.example](argo-singbox.env.example) | 配置文件示例 |
-| [assets/](assets/) / [scripts/](scripts/) | 订阅面板资源与维护脚本 |
-| [tests/](tests/) | 配置、服务和界面回归测试 |
-
-VPS 上的数据集中在 `/etc/argo-singbox/`。`config/` 存放设置和节点，`data/` 存放流量数据库，`subscriptions/` 存放客户端订阅与面板。
+**恢复参考**　`/etc/argo-singbox/data/last-good.tar` 保存最近成功应用的主配置和节点文件。可解到私有目录比对。快照含 Token，请勿分享或用作 `ags -k` 的导入文件。
 
 ## 问题反馈
 

@@ -37,6 +37,7 @@ nginx() { :; }
 stat() { [[ "${*: -1}" == "$SUBSCRIPTION_DIR" ]] && printf 755 || printf 700; }
 detect_tcp_brutal() { IS_BRUTAL=true; [[ "$SCENARIO" != mixed ]] || IS_BRUTAL=false; }
 systemctl() {
+  if [[ "$1 $2" == "show warp-svc" ]]; then printf 123; return; fi
   if [[ "$1" == show && "$2" == "${TRAFFIC_TIMER}.timer" ]]; then
     if [[ "$SCENARIO" == mixed ]]; then printf 'elapsed\n'; else printf 'waiting\n'; fi
     return 0
@@ -50,10 +51,14 @@ ss() {
   printf '%s\n' "$*" >>"$TEST_DIR/port-calls"
   [[ "$SCENARIO" != mixed || "$*" != *':3011'* ]] || return 1
   [[ "$SCENARIO" != ports-failed || ( "$*" != *':3011'* && "$*" != *':3012'* ) ]] || return 1
+  if [[ "$*" == *':40000'* ]]; then
+    printf 'LISTEN 0 128 127.0.0.1:40000 0.0.0.0:* users:(("warp-svc",pid=123,fd=9))\n'
+    return
+  fi
   printf 'LISTEN\n'
 }
 curl() {
-  if [[ "$*" == *--socks5-hostname* ]]; then [[ "$SCENARIO" != warp-failed ]]; return; fi
+  if [[ "$*" == *--socks5-hostname* ]]; then touch "$TEST_DIR/unexpected-probe"; return 1; fi
   [[ "$*" != *-ksS* && "$*" != *--insecure* ]] || exit 1
   if [[ "$SCENARIO" == cert-failed ]]; then return 60; fi
   if [[ "$SCENARIO" == mixed && "${*: -1}" == */one ]]; then printf 'HTTP/1.1 403 Forbidden\r\n'; return; fi
@@ -110,7 +115,7 @@ PY
       case "$SCENARIO" in
         healthy|warp-healthy) grep -Fq '诊断完成 · 0 个错误 · 0 个提醒' "$TEST_DIR/output" ;;
         mixed) grep -Fq '诊断完成 · 6 个错误 · 2 个提醒' "$TEST_DIR/output" ;;
-        warp-failed) grep -Fq '诊断完成 · 2 个错误 · 0 个提醒' "$TEST_DIR/output" ;;
+        warp-failed) grep -Fq '诊断完成 · 1 个错误 · 0 个提醒' "$TEST_DIR/output" ;;
         cert-failed)
           grep -Fq '证书验证失败' "$TEST_DIR/services"
           ! grep -Fq '已通过 · HTTP 101' "$TEST_DIR/services"
@@ -127,11 +132,12 @@ PY
     ! grep -q '安装完成' "$TEST_DIR/output"
     grep -Fq 'Sing-box 1.14.3 · cloudflared 2026.10.0' "$TEST_DIR/output"
     grep -Fq "$NODES_FILE" "$TEST_DIR/output"
-    [[ ! -f "$TEST_DIR/unexpected-journal" ]]
+    [[ ! -f "$TEST_DIR/unexpected-journal" && ! -f "$TEST_DIR/unexpected-probe" ]]
   done
 done
 # Preserve useful service errors while removing colors emitted by child processes.
 systemctl() {
+  if [[ "$1 $2" == "show warp-svc" ]]; then printf 123; return; fi
   [[ "$1" != is-active ]] || return 1
   printf '\033[31mservice unavailable\033[0m\n' >&2
 }
